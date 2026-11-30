@@ -47,7 +47,7 @@ import { BRAND } from "@/lib/brand";
 import { t, tk } from "@/lib/i18n";
 import { CATEGORY_VIEWS, insightCards, needsAttention, type CategoryView } from "@/lib/insights";
 import { arrange, PERMANENT, reorderSection, reorderSections, toggleHidden, type ArrangedItem, type ArrangedSection, type SidebarSectionId } from "@/lib/sidebar-layout";
-import { folderHasMail, folderInScope, folderLabel, folderUnread, inDrafts, inFolder, ownFolderId, unreadCount, useMail } from "@/lib/store";
+import { draftIndex, folderHasMail, folderInScope, folderLabel, folderUnread, inFolder, ownFolderId, unreadCount, useMail } from "@/lib/store";
 import type { FolderId, Thread } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useNow } from "@/lib/use-now";
@@ -118,8 +118,9 @@ const FOLDERS: FolderId[] = ["inbox", "unanswered", "pinned", "snoozed", "schedu
 /** `phone`: in the phone's drawer, where the name sits at the top (the computer has it in the app rail). */
 export function Sidebar({ collapsed = false, phone = false, onNavigate }: { collapsed?: boolean; phone?: boolean; onNavigate?: () => void }) {
   const threads = useMail((s) => s.threads);
-  const drafts = useMail((s) => s.drafts);
   const scope = useMail((s) => s.scope);
+  // A number, not the drafts: writing an email doesn't draw the sidebar again with every letter.
+  const draftCount = useMail((s) => draftIndex(s.drafts).listed.filter((d) => s.scope === "all" || d.accountId === s.scope).length);
   const folder = useMail((s) => s.folder);
   const setFolder = useMail((s) => s.setFolder);
   const compose = useMail((s) => s.compose);
@@ -147,13 +148,13 @@ export function Sidebar({ collapsed = false, phone = false, onNavigate }: { coll
       unanswered: scoped.filter((t) => inFolder(t, "unanswered", now)).length,
       snoozed: scoped.filter((t) => inFolder(t, "snoozed", now)).length,
       scheduled: scoped.filter((t) => inFolder(t, "scheduled", now)).length,
-      drafts: Object.values(drafts).filter((d) => inDrafts(d) && (scope === "all" || d.accountId === scope)).length,
+      drafts: draftCount,
       ...categoryCounts(scoped, now),
     } as Partial<Record<FolderId, number>>;
-  }, [threads, drafts, scope, now]);
+  }, [threads, draftCount, scope, now]);
   const smartCategories = useMail((s) => s.smartCategories);
   const replyReminders = useMail((s) => s.replyReminders);
-  const inboxUnread = unreadCount(threads, scope);
+  const inboxUnread = useMemo(() => unreadCount(threads, scope), [threads, scope]);
 
   const sections = useMemo(
     () =>

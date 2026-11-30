@@ -1,6 +1,6 @@
 "use client";
 
-import { Command } from "cmdk";
+import { Command, defaultFilter } from "cmdk";
 import {
   Lightbulb,
   Archive,
@@ -42,10 +42,10 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { t, tn } from "@/lib/i18n";
 import { folderInScope, folderLabel, lastMessage, threadCounterpart, useMail } from "@/lib/store";
-import type { FolderId } from "@/lib/types";
+import type { Account, FolderId, Thread } from "@/lib/types";
 import { formatListTime, htmlToText, snoozePresets } from "@/lib/utils";
 import { FolderIcon } from "./folders";
 import { neighbourOf } from "./message-list";
@@ -98,6 +98,33 @@ export function CommandPalette() {
   );
 }
 
+type Searchable = { who: ReturnType<typeof threadCounterpart>; text: string; value: string };
+/** What a conversation is found by in the palette, worked out once per version of it (and of the mailboxes). */
+const searchable = new WeakMap<Account[], WeakMap<Thread, Searchable>>();
+
+/** At most this many conversations in the palette: enough to find one, few enough to type smoothly. */
+const MAIL_MATCHES = 30;
+
+function mailMatches(threads: Record<string, Thread>, accounts: Account[], query: string) {
+  if (query.length < 2) return [];
+  const hits = [];
+  let known = searchable.get(accounts);
+  if (!known) searchable.set(accounts, (known = new WeakMap()));
+  for (const thread of Object.values(threads)) {
+    let found = known.get(thread);
+    if (!found) {
+      const who = threadCounterpart(thread, accounts);
+      const text = lastMessage(thread).snippet ?? htmlToText(lastMessage(thread).html);
+      found = { who, text, value: `${thread.subject} ${who.name} ${who.email} ${text}` };
+      known.set(thread, found);
+    }
+    // The palette's own scoring, so these rank the way the other items do.
+    const score = defaultFilter(found.value, query);
+    if (score > 0) hits.push({ thread, ...found, score, date: lastMessage(thread).date });
+  }
+  return hits.sort((a, b) => b.score - a.score || b.date - a.date).slice(0, MAIL_MATCHES);
+}
+
 function Palette({ onClose }: { onClose: () => void }) {
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -116,10 +143,10 @@ function Palette({ onClose }: { onClose: () => void }) {
   const here = targets.length === 1 ? s.threads[targets[0]]?.folderId : undefined;
   const ownFolders = s.folders.filter((f) => folderInScope(f, s.scope));
 
-  const threads = useMemo(
-    () => Object.values(s.threads).sort((a, b) => lastMessage(b).date - lastMessage(a).date),
-    [s.threads],
-  );
+  // Mail matches are picked here, the best few: given every conversation, the palette scored and drew
+  // all of them on each letter typed. Behind the typing (deferred), so the field itself never waits.
+  const mailQuery = useDeferredValue(query);
+  const threads = useMemo(() => mailMatches(s.threads, s.accounts, mailQuery), [s.threads, s.accounts, mailQuery]);
   const mine = new Set(s.accounts.map((a) => a.email.toLowerCase()));
   const sentLast = !!current && mine.has(lastMessage(current).from.email.toLowerCase()) && current.folder !== "scheduled";
   const sender = current ? [...current.messages].reverse().find((m) => !mine.has(m.from.email.toLowerCase()))?.from : undefined;
@@ -331,14 +358,12 @@ function Palette({ onClose }: { onClose: () => void }) {
 
         {query.length > 1 && (
           <Command.Group heading={t("Mail")} className={group}>
-            {threads.map((t) => {
-              const who = threadCounterpart(t, s.accounts);
-              const text = lastMessage(t).snippet ?? htmlToText(lastMessage(t).html);
+            {threads.map(({ thread: t, who, text, value }) => {
               return (
                 <Command.Item
                   key={t.id}
                   className={`${item} h-auto py-2`}
-                  value={`${t.subject} ${who.name} ${who.email} ${text}`}
+                  value={value}
                   onSelect={run(() => s.openThread(t.id, { newTab: true }))}
                 >
                   <Avatar person={who} logo={t.logo} size={26} />

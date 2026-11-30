@@ -259,6 +259,8 @@ export async function readSnapshot(): Promise<Snapshot | null> {
 }
 
 let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
+/** Bumped by every newer write and by forgetting the cache: a write still waiting for idle time is then dropped. */
+let snapshotTurn = 0;
 
 /**
  * Debounced write; keeps the newest threads only, bodies included, so recent mail opens offline.
@@ -266,7 +268,10 @@ let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
  */
 export function writeSnapshotSoon(snapshot: Omit<Snapshot, "savedAt">) {
   clearTimeout(snapshotTimer);
-  snapshotTimer = setTimeout(async () => {
+  const turn = ++snapshotTurn;
+  snapshotTimer = setTimeout(() => whenIdle(() => turn === snapshotTurn && void write()), 1500);
+  // Copying a few hundred conversations into IndexedDB holds the page for a moment: done while nothing else is going on.
+  async function write() {
     try {
       localStorage.setItem(LAST_USER_KEY, snapshot.userId);
       const threads = [...snapshot.threads]
@@ -276,7 +281,13 @@ export function writeSnapshotSoon(snapshot: Omit<Snapshot, "savedAt">) {
     } catch {
       // Private mode / quota: the cache is a nicety, never a requirement.
     }
-  }, 1500);
+  }
+}
+
+/** Runs `run` when the browser is idle (Safari without requestIdleCallback: right away). */
+function whenIdle(run: () => void) {
+  if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 3000 });
+  else run();
 }
 
 /**
@@ -285,6 +296,7 @@ export function writeSnapshotSoon(snapshot: Omit<Snapshot, "savedAt">) {
  */
 export async function forgetCachedMail() {
   clearTimeout(snapshotTimer);
+  snapshotTurn++;
   try {
     await (await cacheDb()).clear("snapshots");
   } catch {}

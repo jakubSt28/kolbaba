@@ -156,8 +156,9 @@ function SandboxedBody({ html, allowRemote }: { html: string; allowRemote: boole
       }
     };
     frame.addEventListener("load", onLoad);
-    // Safari can finish a srcdoc frame before this runs, and its load event is then already gone.
-    if (frame.contentDocument?.readyState === "complete") onLoad();
+    // Loaded before this ran: Safari can finish a srcdoc frame first, and a small email can too. The blank
+    // page a frame starts with is "complete" as well, but it has no <mail-fit>.
+    if (frame.contentDocument?.querySelector("mail-fit")) onLoad();
     return () => {
       frame.removeEventListener("load", onLoad);
       unforward();
@@ -173,7 +174,8 @@ function SandboxedBody({ html, allowRemote }: { html: string; allowRemote: boole
       sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
       srcDoc={doc}
       className={rich ? "w-full rounded-xl" : "w-full"}
-      style={{ height: height || 80, border: 0, colorScheme: rich ? "light" : "light dark" }}
+      // Out of sight until measured: not a blank 80px box first, then the email.
+      style={{ height: height || 80, border: 0, colorScheme: rich ? "light" : "light dark", opacity: height ? 1 : 0 }}
     />
   );
 }

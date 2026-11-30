@@ -42,7 +42,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { DropdownMenu, Popover } from "radix-ui";
-import { useDeferredValue, useEffect, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { copyCode, threadCode } from "@/lib/codes";
 import { downloadAll, saveOnPhone } from "@/lib/download";
 import { openAttachment } from "./attachment-viewer";
@@ -55,7 +55,7 @@ import { formatCode } from "@/lib/otp";
 import { t, tn } from "@/lib/i18n";
 import { LIVE } from "@/lib/live";
 import { doneAction, insightChip, orderPhase, safeHttpUrl, securityOpen } from "@/lib/insights";
-import { folderLabel, isBin, lastMessage, threadCounterpart, useMail } from "@/lib/store";
+import { draftIndex, folderLabel, isBin, lastMessage, threadCounterpart, useListSettled, useMail } from "@/lib/store";
 import { parseListUnsubscribe, unsubscribeMethod } from "@/lib/unsubscribe";
 import { confirmAction, confirmChoice } from "./confirm";
 import type { Attachment, Message, Tab, Thread } from "@/lib/types";
@@ -125,11 +125,13 @@ function greeting(d: Date) {
  * postcard. Below, how many emails didn't get to see when they were opened this week.
  */
 function EmptyReader() {
-  const unread = useMail((s) => Object.values(s.threads).filter((t) => t.unread && t.folder === "inbox").length);
+  const threads = useMail((s) => s.threads);
+  const unread = useMemo(() => Object.values(threads).filter((t) => t.unread && t.folder === "inbox").length, [threads]);
   const items = useListItems();
+  const settled = useListSettled();
   // A first import still running: no postcard (and no Inbox-zero stamps) for an Inbox that's only empty so far.
   const syncEmpty = useSyncingEmpty(items.length === 0);
-  const inboxZero = useMail((s) => s.folder === "inbox" && !s.query && s.ready && (!LIVE || s.accounts.length > 0)) && items.length === 0 && !syncEmpty;
+  const inboxZero = useMail((s) => s.folder === "inbox" && !s.query && s.ready && (!LIVE || s.accounts.length > 0)) && items.length === 0 && !syncEmpty && settled;
   const now = new Date(useNow());
   const trackers = useMail((s) => s.stats?.trackersWeek ?? 0);
   const loadStats = useMail((s) => s.loadStats);
@@ -145,7 +147,10 @@ function EmptyReader() {
       <Kolbaba size={48} mood={phaseOf(now) === "night" ? "sleep" : "idle"} snow={now.getMonth() === 11} interactive />
       <div>
         <div className="mb-0.5 text-[12.5px] font-medium text-ink-3">{greeting(now)}</div>
-        <div className="text-[16px] font-semibold tracking-[-0.01em]">{unread ? tn(unread, "{n} unread waiting", "{n} unread waiting") : syncEmpty ? t("Your mail is on its way") : t("You're all caught up")}</div>
+        {/* Until the mail is in, no count: "You're all caught up" first, then "5 unread waiting", reads as a flicker. */}
+        <div className="text-[16px] font-semibold tracking-[-0.01em]">
+          {unread ? tn(unread, "{n} unread waiting", "{n} unread waiting") : syncEmpty ? t("Your mail is on its way") : settled ? t("You're all caught up") : "\u00a0"}
+        </div>
         <div className="mt-1 text-[13px] text-ink-3">{t("Pick a conversation, or start something new.")}</div>
       </div>
       <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-[12.5px] text-ink-3">
@@ -277,7 +282,7 @@ function TabChip({ tab }: { tab: Tab }) {
 
 export function ThreadView({ threadId, mobile }: { threadId: string; mobile?: boolean }) {
   const thread = useMail((s) => s.threads[threadId]);
-  const replyDraftId = useMail((s) => Object.values(s.drafts).find((d) => d.threadId === threadId)?.id);
+  const replyDraftId = useMail((s) => draftIndex(s.drafts).byThread.get(threadId)?.[0]?.id);
   const reply = useMail((s) => s.reply);
   const bottomRef = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<{ id: string; at: number } | null>(null);

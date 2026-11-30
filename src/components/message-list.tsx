@@ -45,16 +45,19 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion, type TargetAndTransition, type Variants } from "motion/react";
 import { ContextMenu, Popover } from "radix-ui";
-import { forwardRef, memo, useMemo, useRef, useState } from "react";
+import { forwardRef, memo, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
+  draftIndex,
   folderLabel,
   inFolder,
   isBin,
   lastMessage,
+  listDrafts,
   listedMessage,
   selectListItems,
   threadCounterpart,
+  useListSettled,
   useMail,
   type ListItem,
   type MailState,
@@ -119,7 +122,7 @@ export function useListItems() {
   const slice = useMail(
     useShallow((s) => ({
       threads: s.threads,
-      drafts: s.drafts,
+      drafts: listDrafts(s),
       scope: s.scope,
       folder: s.folder,
       query: s.query,
@@ -480,13 +483,64 @@ export function PinnedFoldRow({ hidden, open, mobile = false }: { hidden: Thread
   );
 }
 
+/** The rows a new list starts with: a screenful and some. The rest follow in batches (useRowsInBatches). */
+const FIRST_ROWS = 40;
+const MORE_ROWS = 25;
+
+/**
+ * How many rows of a list to draw. A new list (another folder or mailbox, a search, the app starting) draws its
+ * first screenful at once and the rest a batch per frame after: all of a few hundred at once held the
+ * page for a moment, every folder switch. A row picked further down (J, a link) shows them all.
+ */
+export function useRowsInBatches(total: number, list: string, wanted: number) {
+  const [shown, setShown] = useState({ list, rows: FIRST_ROWS });
+  let rows = shown.list === list ? shown.rows : FIRST_ROWS;
+  if (wanted >= rows) rows = Infinity;
+  // Kept: rows only go back to a screenful for another list, never under a row already on screen.
+  if (shown.list !== list || shown.rows !== rows) setShown({ list, rows });
+  useEffect(() => {
+    if (rows >= total) return;
+    // After this batch is on screen, in a task of its own: typing, scrolling and keys get in between.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => setShown((s) => (s.list === list ? { list, rows: s.rows + MORE_ROWS } : s)));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [rows, total, list]);
+  return rows;
+}
+
+/** The first `rows` items of the groups, in order. */
+export function firstRows<G extends { items: unknown[] }>(groups: G[], rows: number) {
+  if (rows === Infinity) return groups;
+  const out: G[] = [];
+  let left = rows;
+  for (const g of groups) {
+    if (left <= 0) break;
+    out.push(g.items.length <= left ? g : { ...g, items: g.items.slice(0, left) });
+    left -= g.items.length;
+  }
+  return out;
+}
+
 export function MessageList() {
   const items = useListItems();
   const folder = useMail((s) => s.folder);
   const scope = useMail((s) => s.scope);
   const bundling = useBundling();
   const fold = usePinnedFold();
-  const groups = useMemo(() => groupItems(items, folder, bundling, fold), [items, folder, bundling, fold]);
+  const allGroups = useMemo(() => groupItems(items, folder, bundling, fold), [items, folder, bundling, fold]);
+  // The row picked or open, when it's further down than drawn so far.
+  const target = useMail((s) => s.selectedId);
+  const rowCount = useMemo(() => allGroups.reduce((n, g) => n + g.items.length, 0), [allGroups]);
+  const targetAt = useMemo(() => (target ? allGroups.flatMap((g) => g.items).findIndex((i) => i.id === target) : -1), [allGroups, target]);
+  // Leaving a search is a new list too: Inbox comes back whole.
+  const searching = useMail((s) => !!s.query);
+  const rows = useRowsInBatches(rowCount, `${scope}|${folder}|${searching}`, targetAt);
+  const groups = useMemo(() => firstRows(allGroups, rows), [allGroups, rows]);
   const calm = useCalmChanges(items);
   // Tablets get the phone's gestures in the desktop layout: swipe, long-press to select, pull to refresh.
   const touch = useCoarsePointer();
@@ -494,6 +548,7 @@ export function MessageList() {
   const selecting = useMail((s) => s.checked.some((id) => s.threads[id] || s.drafts[id]));
   const { pull, refreshing } = usePullToRefresh(scroller, touch && !selecting);
   const syncEmpty = useSyncingEmpty(items.length === 0);
+  const settled = useListSettled();
   const togglePinned = useMail((s) => s.togglePinnedOpen);
 
   return (
@@ -528,10 +583,13 @@ export function MessageList() {
         ) : syncEmpty ? (
           <SyncingState />
         ) : items.length === 0 ? (
-          <>
-            <EmptyState />
-            <SearchOlder />
-          </>
+          // Not loaded yet is not empty: nothing, rather than "Archive is empty" until the mail arrives.
+          settled && (
+            <>
+              <EmptyState />
+              <SearchOlder />
+            </>
+          )
         ) : (
           groups.map((g) => (
             <section key={g.label || "all"} className="relative">
@@ -1229,9 +1287,9 @@ export const ThreadRow = memo(function ThreadRow({
       !s.checked.length &&
       s.tabs.some((t) => t.id === s.activeTabId && t.kind === "thread" && t.threadId === thread.id),
   );
-  const hasDraft = useMail((s) => Object.values(s.drafts).some((d) => d.threadId === thread.id));
+  const hasDraft = useMail((s) => draftIndex(s.drafts).byThread.has(thread.id));
   const draftAgent = useMail((s) => {
-    const d = Object.values(s.drafts).find((x) => x.threadId === thread.id && x.agentId);
+    const d = draftIndex(s.drafts).byThread.get(thread.id)?.find((x) => x.agentId);
     return d ? s.agents.find((a) => a.id === d.agentId) : undefined;
   });
 

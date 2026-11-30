@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { DropdownMenu, Tooltip as RTooltip } from "radix-ui";
-import { forwardRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { forwardRef, useReducer, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { t, tk } from "@/lib/i18n";
 import { LIVE } from "@/lib/live";
 import type { MailboxIconName, Person } from "@/lib/types";
@@ -116,6 +116,13 @@ export function MailboxBadge({
 /** Live logos go through our server, so the icon service never sees the user's IP. The prototype's made-up senders load directly. */
 export const logoSrc = (domain: string) => (LIVE ? `/api/icons/${domain}` : `https://icons.duckduckgo.com/ip3/${domain}.ico`);
 
+/**
+ * Sender logos this page already tried: "ok" shows at once, "failed" never asks again. Until a logo is in,
+ * the initials show (not an empty white circle that turns into initials when there's no logo after all),
+ * and a list drawn again (another folder) doesn't replay any of it.
+ */
+const logos = new Map<string, "ok" | "failed">();
+
 export function Avatar({
   person,
   logo,
@@ -127,9 +134,16 @@ export function Avatar({
   size?: number;
   className?: string;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
   const hue = hashHue(person.email);
-  const showLogo = logo && !failed;
+  const status = logo ? logos.get(logo) : "failed";
+  const showLogo = status === "ok";
+  // Each avatar on screen follows its own image: another one with the same logo may have settled it already.
+  const settle = (to: "ok" | "failed") => {
+    if (!logo) return;
+    logos.set(logo, to);
+    if (status !== to) redraw();
+  };
   return (
     <span
       className={cn(
@@ -140,20 +154,21 @@ export function Avatar({
       style={{ ...hueStyle(hue), width: size, height: size, fontSize: Math.round(size * 0.36) }}
       aria-hidden
     >
-      {showLogo ? (
+      {logo && status !== "failed" && (
+        // Loads out of sight while it's not known yet; the same element then shows, so it isn't fetched twice.
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={logoSrc(logo)}
           alt=""
           width={Math.round(size * 0.55)}
           height={Math.round(size * 0.55)}
-          onError={() => setFailed(true)}
-          className="rounded-[4px]"
+          onLoad={() => settle("ok")}
+          onError={() => settle("failed")}
+          className={cn("rounded-[4px]", !showLogo && "absolute opacity-0")}
         />
-      ) : (
-        // No name: the address's own words ("petra.novakova@…" → PN).
-        initials(person.name || person.email.split("@")[0].replace(/[._-]+/g, " "))
       )}
+      {/* No name: the address's own words ("petra.novakova@…" → PN). */}
+      {!showLogo && initials(person.name || person.email.split("@")[0].replace(/[._-]+/g, " "))}
     </span>
   );
 }

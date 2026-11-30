@@ -403,6 +403,13 @@ button:hover > .task-check:not([data-on]) {
     radial-gradient(40vw 40vh at 70% 10%, oklch(0.3 0.06 290 / 0.25), transparent 70%);
 }
 
+/* While the app's code loads: on the phone it's the plain canvas the phone shell has. */
+@media (max-width: 767px) {
+  :root .canvas.app-loading {
+    background-image: none;
+  }
+}
+
 /* ---------- App shell ---------- */
 /*
  * The whole screen: exactly the area WebKit paints. In a Home Screen app on iOS 26 that can be one
@@ -451,7 +458,7 @@ button:hover > .task-check:not([data-on]) {
  * page that had none at first paint) it switches to blurring the page into the strip and the ~40pt
  * below it, our header included, until the app is closed. So one box is always the one it finds: this
  * one, in the root layout from the first paint, above everything. Only its colour changes (--top-edge,
- * set by the phone layout); WebKit ignores boxes 10px tall or less. Touch screens only: a Mac web app
+ * set on it by the phone layout); WebKit ignores boxes 10px tall or less. Touch screens only: a Mac web app
  * has no status bar.
  */
 #top-edge {

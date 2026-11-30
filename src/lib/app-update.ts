@@ -1,6 +1,7 @@
 "use client";
 
 import { BUILD_ID } from "./build";
+import { useCalendar } from "./calendar/store";
 import { t } from "./i18n";
 import { flushDrafts } from "./live";
 import { draftInUse, useMail } from "./store";
@@ -11,7 +12,8 @@ import { draftInUse, useMail } from "./store";
  * refreshes by itself; this does the same for the app: when it comes back to the foreground, and every
  * few minutes while it's on screen, it asks which build is deployed. When that isn't the one running here:
  * - back after a while with nothing in progress, it loads again right away, where you were, so it's
- *   simply new;
+ *   simply new; unless you already tapped, scrolled or typed before the answer came: a page that reloads
+ *   under your finger reads as a glitch, so then it's offered like below;
  * - otherwise a small toast offers Reload (out of sight while you write), and the next such return
  *   loads it anyway.
  * Unsent words are saved before the page goes. Not to be confused with adding the icon again
@@ -87,6 +89,14 @@ export function whereYouAre(s: Pick<State, "scope" | "openMailbox" | "folder" | 
   return query ? `/?${query}` : "/";
 }
 
+/**
+ * Where to load the new version. In the calendar or the tasks, just the app: they come back by themselves
+ * (restoreMode), and a folder in the address would open the mail over them.
+ */
+function here() {
+  return useCalendar.getState().mode === "mail" ? whereYouAre(useMail.getState()) : "/";
+}
+
 async function deployedBuild() {
   try {
     const res = await fetch("/api/version", { cache: "no-store" });
@@ -132,15 +142,23 @@ function offer() {
     icon: "new",
     duration: 0,
     notWhileWriting: true,
-    action: { label: t("Reload"), run: () => void reload(whereYouAre(useMail.getState())) },
+    action: { label: t("Reload"), run: () => void reload(here()) },
   });
 }
+
+/** What counts as using the app. */
+const TOUCHES = ["pointerdown", "keydown", "wheel", "touchmove"] as const;
 
 /** Ask on every return to the foreground and every few minutes on screen; returns the cleanup. */
 export function watchForUpdates() {
   let hiddenAt = document.visibilityState === "hidden" ? Date.now() : null;
   // A notification tapped while the app was in the background: if it reloads, it reloads there.
   let link: { to: string; at: number } | null = null;
+  // Used since it came back (see the top): then it doesn't reload by itself.
+  let touched = false;
+  const onTouch = () => {
+    touched = true;
+  };
 
   const check = async (awayMs: number | null) => {
     if (checking) return;
@@ -151,8 +169,8 @@ export function watchForUpdates() {
         if (deployed && deployed !== BUILD_ID) newer = deployed;
       }
       const s = useMail.getState();
-      const step = updateStep({ running: BUILD_ID, deployed: newer, awayMs, busy: newer ? inProgress(s, page()) : false });
-      if (step === "reload") await reload(link && Date.now() - link.at < 10_000 ? link.to : whereYouAre(s));
+      const step = updateStep({ running: BUILD_ID, deployed: newer, awayMs, busy: newer ? touched || inProgress(s, page()) : false });
+      if (step === "reload") await reload(link && Date.now() - link.at < 10_000 ? link.to : here());
       else if (step === "offer") offer();
     } finally {
       checking = false;
@@ -166,6 +184,7 @@ export function watchForUpdates() {
     }
     const awayMs = hiddenAt === null ? null : Date.now() - hiddenAt;
     hiddenAt = null;
+    touched = false;
     void check(awayMs);
   };
   const onWorkerMessage = (e: MessageEvent) => {
@@ -175,11 +194,13 @@ export function watchForUpdates() {
   };
 
   document.addEventListener("visibilitychange", onVisibility);
+  for (const type of TOUCHES) window.addEventListener(type, onTouch, { capture: true, passive: true });
   navigator.serviceWorker?.addEventListener("message", onWorkerMessage);
   // Hidden, it doesn't ask: coming back does (above).
   const timer = setInterval(() => document.visibilityState === "visible" && void check(null), CHECK_EVERY_MS);
   return () => {
     document.removeEventListener("visibilitychange", onVisibility);
+    for (const type of TOUCHES) window.removeEventListener(type, onTouch, { capture: true });
     navigator.serviceWorker?.removeEventListener("message", onWorkerMessage);
     clearInterval(timer);
   };

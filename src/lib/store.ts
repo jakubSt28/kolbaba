@@ -18,6 +18,7 @@ import {
   readSnapshot,
   saveDraftNow,
   saveDraftSoon,
+  sameData,
   writeSnapshotSoon,
   type Bootstrap,
   type ThreadPatch,
@@ -127,6 +128,11 @@ export interface MailState {
   /** "Search older mail too": what the providers find for the current query comes in, then the search runs again. */
   searchOlder: () => Promise<void>;
   syncing: boolean;
+  /**
+   * Live mode: the lists (mailbox|folder, see viewKey) that have come from the server, or from the cache, at
+   * least once. Until then an empty list is only not here yet, and doesn't say "Archive is empty".
+   */
+  seenViews: Record<string, true>;
   /** Live mode: show remote images without asking (server setting). */
   loadRemoteImages: boolean;
   /** Load images automatically, from Settings or from the explanation; open conversations show theirs right away. */
@@ -526,7 +532,14 @@ function mergeDrafts(s: Pick<MailState, "drafts" | "tabs">, server: Draft[]): Re
     out[d.id] = mine && (busy(mine) || mine.updatedAt > d.updatedAt) ? mine : d;
   }
   for (const [id, d] of Object.entries(s.drafts)) if (!out[id] && busy(d)) out[id] = d;
-  return out;
+  // The same drafts as before (most refreshes): the same object, so nothing that shows them draws again.
+  return sameEntries(out, s.drafts) ? s.drafts : out;
+}
+
+/** The same keys holding the very same values: a merge that changed nothing. */
+function sameEntries<T>(a: Record<string, T>, b: Record<string, T>) {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.hasOwn(b, k) && a[k] === b[k]);
 }
 
 const byId = <T extends { id: string }>(items: T[]) =>
@@ -679,6 +692,27 @@ export const isBin = (folder: FolderId | ThreadFolder) => folder === "trash" || 
  * pressing Reply alone leaves that in the conversation.
  */
 export const inDrafts = (d: Draft) => !d.threadId || !!htmlToText(d.html).trim();
+
+/**
+ * Worked out once for each `drafts` object (every change makes a new one), not by every list row on
+ * every change anywhere in the app: the drafts per conversation, and those Drafts lists.
+ */
+const draftIndexes = new WeakMap<Record<string, Draft>, { byThread: Map<string, Draft[]>; listed: Draft[] }>();
+export function draftIndex(drafts: Record<string, Draft>) {
+  let index = draftIndexes.get(drafts);
+  if (!index) {
+    const byThread = new Map<string, Draft[]>();
+    for (const d of Object.values(drafts)) if (d.threadId) byThread.set(d.threadId, [...(byThread.get(d.threadId) ?? []), d]);
+    index = { byThread, listed: Object.values(drafts).filter(inDrafts) };
+    draftIndexes.set(drafts, index);
+  }
+  return index;
+}
+
+/** No drafts: the list outside Drafts doesn't need them, and this never changes. */
+const NO_DRAFTS: Record<string, Draft> = {};
+/** Only Drafts lists drafts: elsewhere, writing one doesn't make the list work itself out again. */
+export const listDrafts = (s: Pick<MailState, "folder" | "drafts">) => (s.folder === "drafts" ? s.drafts : NO_DRAFTS);
 
 export function selectListItems(
   s: Pick<MailState, "threads" | "drafts" | "scope" | "folder" | "query" | "unreadOnly"> & { searchIds?: string[] | null },
@@ -880,7 +914,8 @@ export const useMail = create<MailState>()(
             else delete threads[t.id];
           }
           mergeIn(threads, incoming, since);
-          return { threads };
+          // Nothing new (most refreshes): the store stays as it was, so nothing on screen draws again.
+          return sameEntries(threads, s.threads) ? s : { threads };
         });
         for (const id of open) void get().recoverThread(id).catch(() => {});
       };
@@ -915,7 +950,7 @@ export const useMail = create<MailState>()(
             if (t.awaiting && !ids.has(t.id) && (scope === "all" || t.accountId === scope) && !unsettled(t.id, since)) threads[t.id] = { ...t, awaiting: false };
           }
           mergeIn(threads, incoming, since);
-          return { threads };
+          return sameEntries(threads, s.threads) ? s : { threads };
         });
 
       /**
@@ -1291,6 +1326,7 @@ export const useMail = create<MailState>()(
           }
         },
         syncing: false,
+        seenViews: {},
         loadRemoteImages: false,
         setLoadRemoteImages: (on) => {
           set({ loadRemoteImages: on, imagesExplained: true });
@@ -1327,13 +1363,13 @@ export const useMail = create<MailState>()(
           // Paint the last known mailbox right away, then refresh from the network.
           const cached = await readSnapshot();
           if (cached && !get().ready) {
-            set({ accounts: cached.accounts, threads: byId(cached.threads), drafts: byId(cached.drafts), ready: true });
+            set((s) => ({ accounts: cached.accounts, threads: byId(cached.threads), drafts: byId(cached.drafts), ready: true, seenViews: { [viewKey(s.scope, s.folder)]: true } }));
           }
           try {
             const boot = await fetchBootstrap();
             // Another account used this device last: what it left here (cache, unsent emails, its notifications) isn't ours.
             if (await claimDevice(boot.user.id)) {
-              set({ offline: [], threads: {}, drafts: {} });
+              set({ offline: [], threads: {}, drafts: {}, seenViews: {} });
               void disablePush().catch(() => {});
             }
             const mailboxOrAll = (id: string | undefined) => (boot.accounts.some((a) => a.id === id) ? id! : "all");
@@ -1401,23 +1437,32 @@ export const useMail = create<MailState>()(
           } finally {
             set({ ready: true });
           }
-          useMail.subscribe((s) => {
-            if (s.user) writeSnapshotSoon({ userId: s.user.id, accounts: s.accounts, threads: Object.values(s.threads), drafts: Object.values(s.drafts) });
+          // The cache is written when the mail changes, not after every toast, tab or keystroke elsewhere.
+          useMail.subscribe((s, prev) => {
+            if (!s.user || (s.threads === prev.threads && s.drafts === prev.drafts && s.accounts === prev.accounts && s.user === prev.user)) return;
+            writeSnapshotSoon({ userId: s.user.id, accounts: s.accounts, threads: Object.values(s.threads), drafts: Object.values(s.drafts) });
           });
+          // What came in while starting up.
+          const now = get();
+          if (now.user) writeSnapshotSoon({ userId: now.user.id, accounts: now.accounts, threads: Object.values(now.threads), drafts: Object.values(now.drafts) });
         },
 
         refresh: async () => {
           if (!LIVE) return;
           const { scope, folder } = get();
+          const key = viewKey(scope, folder);
+          const setFolders = (folders: MailFolder[]) => sameData(folders, get().folders) || set({ folders });
+          const seen = () => get().seenViews[key] || set((s) => ({ seenViews: { ...s.seenViews, [key]: true } }));
           // Files, Contacts and Newsletters have their own lists; folders still refresh with them.
           if (folder === "files" || folder === "contacts" || folder === "lists") {
-            void api.get<MailFolder[]>("/api/folders").then((folders) => set({ folders }), () => {});
+            void api.get<MailFolder[]>("/api/folders").then(setFolders, () => {});
             if (folder === "contacts") void get().loadContacts();
             return;
           }
           if (folder === "drafts") {
             const drafts = await api.get<Draft[]>("/api/drafts").catch(() => null);
             if (drafts) set((s) => ({ drafts: mergeDrafts(s, drafts) }));
+            seen();
             return;
           }
           // Drafts started or finished in other clients come along too (they show in Drafts' count).
@@ -1428,7 +1473,7 @@ export const useMail = create<MailState>()(
           set({ syncing: true });
           // Own folders (new ones from the providers, unread numbers) come along with every refresh.
           void api.get<MailFolder[]>("/api/folders").then(
-            (folders) => set({ folders }),
+            setFolders,
             () => {},
           );
           try {
@@ -1467,6 +1512,7 @@ export const useMail = create<MailState>()(
             }
           } finally {
             set({ syncing: false });
+            seen();
           }
         },
 
@@ -3121,6 +3167,12 @@ export const useMail = create<MailState>()(
 
 export const useAccount = (id: string | undefined) =>
   useMail((s) => s.accounts.find((a) => a.id === id));
+
+/** A list as seenViews knows it: which mailbox (or "all"), which folder. */
+export const viewKey = (scope: string, folder: string) => `${scope}|${folder}`;
+
+/** Whether an empty list means empty, not just "not loaded yet": always in the prototype, and while searching. */
+export const useListSettled = () => useMail((s) => !LIVE || !!s.query || !!s.seenViews[viewKey(s.scope, s.folder)]);
 
 export const isFolderId = (value: string): value is FolderId => Object.hasOwn(FOLDER_LABELS, value) || /^folder:[\w-]{1,64}$/.test(value);
 

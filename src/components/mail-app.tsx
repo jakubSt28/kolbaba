@@ -117,6 +117,18 @@ async function handleDeepLink(url: URL) {
   if ([...p.keys()].length && url.href === window.location.href) window.history.replaceState(null, "", "/");
 }
 
+/** Resolves once the mail is here, cached or from the server (`ready`). */
+function mailReady() {
+  return new Promise<void>((resolve) => {
+    if (useMail.getState().ready) return resolve();
+    const stop = useMail.subscribe((s) => {
+      if (!s.ready) return;
+      stop();
+      resolve();
+    });
+  });
+}
+
 export function MailApp() {
   const isMobile = useMedia("(max-width: 767px)");
   // A narrow window shows the sidebar as icons, except while it's being rearranged.
@@ -149,12 +161,15 @@ export function MailApp() {
       return;
     }
     const { init, refresh } = useMail.getState();
+    // A reload while the calendar was open comes back to it, right away; a link that opens mail then wins.
+    restoreMode();
     const started = init();
-    // A reload while the calendar was open comes back to it; a link that opens mail then wins.
-    void started.then(() => {
-      restoreMode();
-      return handleDeepLink(new URL(window.location.href));
-    });
+    // Where a link (or a reload after an update) points opens with the cached mail, not after the network:
+    // Inbox first and then the conversation read as a jump. A mailbox just connected waits for the server,
+    // which knows its name.
+    const url = new URL(window.location.href);
+    const connecting = [...url.searchParams.keys()].some((k) => k.startsWith("connect"));
+    void (connecting ? started : mailReady()).then(() => handleDeepLink(url));
     // Notifications Safari dropped come back on opening and on every return (src/lib/push-client.ts), once
     // it's settled whose device this is.
     void Promise.all([registered, started]).then(() => pushState());

@@ -2,16 +2,16 @@
 
 import { ChevronDown, ChevronLeft, Menu, Pin, Search, SquarePen } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { forwardRef, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { forwardRef, memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useShallow } from "zustand/react/shallow";
 import { useCalendar } from "@/lib/calendar/store";
 import { EDGE, useSwipe } from "@/lib/gestures";
 import { isCategoryView } from "@/lib/insights";
 import { t, tk } from "@/lib/i18n";
-import { folderLabel, isBin, lastMessage, listedMessage, useMail, type Signature } from "@/lib/store";
+import { folderLabel, isBin, lastMessage, listedMessage, useListSettled, useMail, type Signature } from "@/lib/store";
 import { LIVE } from "@/lib/live";
-import type { Tab } from "@/lib/types";
+import type { Draft, Tab, Thread } from "@/lib/types";
 import { useTasks } from "@/lib/tasks/store";
 import { cn, dateGroup } from "@/lib/utils";
 import { Composer } from "./editor/composer";
@@ -28,6 +28,7 @@ import { SyncBanner, SyncingState, useSyncingEmpty } from "./sync-notice";
 import {
   BinBar,
   BundleRow,
+  firstRows,
   foldPinnedGroup,
   leaveAs,
   PinnedFoldRow,
@@ -35,10 +36,11 @@ import {
   useBundling,
   useListItems,
   usePinnedFold,
+  useRowsInBatches,
   type ActionButtonProps,
   type Group,
 } from "./message-list";
-import { PINNED_SHOWN, withBundles, type DisplayItem } from "@/lib/bundles";
+import { PINNED_SHOWN, withBundles, type BundleItem, type DisplayItem } from "@/lib/bundles";
 import { PullIndicator, usePullToRefresh } from "./pull-to-refresh";
 import { InboxZero } from "./postcard";
 import { leavingKind, returningKind } from "@/lib/leaving";
@@ -61,10 +63,13 @@ const pushSpring = { type: "spring", stiffness: 380, damping: 38, mass: 0.9 } as
  */
 function useTopEdge(color: string | null) {
   useEffect(() => {
-    const root = document.documentElement.style;
-    if (color) root.setProperty("--top-edge", color);
-    else root.removeProperty("--top-edge");
-    return () => void root.removeProperty("--top-edge");
+    // On the strip itself, its only reader: set on <html>, every element of the app had its style worked
+    // out again, a fifth of a second on a slower phone each time a conversation opened or closed.
+    const edge = document.getElementById("top-edge")?.style;
+    if (!edge) return;
+    if (color) edge.setProperty("--top-edge", color);
+    else edge.removeProperty("--top-edge");
+    return () => void edge.removeProperty("--top-edge");
   }, [color]);
 }
 
@@ -207,6 +212,60 @@ function sideways(sig: Signature | null) {
   return "x" in way ? way.x : 0;
 }
 
+/**
+ * One row of the phone's list with its way in and out. Memoized, like the computer's (ListRow in
+ * message-list.tsx): reading one email, or a refresh, leaves the other rows be. And, like there, no
+ * layout animation: with one on every row, any animation on screen (the tab bar, a sheet) made Motion
+ * go over all of them every frame. A leaving row closes its gap and the rows below follow in the flow.
+ */
+const PhoneRow = memo(function PhoneRow({
+  id,
+  thread,
+  draft,
+  bundle,
+  divider,
+  unfolding,
+}: {
+  id: string;
+  thread?: Thread;
+  draft?: Draft;
+  bundle?: BundleItem;
+  divider: boolean;
+  unfolding: boolean;
+}) {
+  return (
+    <motion.div
+      // A row that comes back while it's still leaving (Undo, a failed action) grows back to full size;
+      // one that had already gone opens up again and slides back from where it went.
+      // So does a pinned one that unfolds (on a fresh list AnimatePresence holds it still).
+      initial={returningKind(id) || unfolding ? "back" : false}
+      variants={{
+        back: () => ({ height: 0, opacity: 0, x: sideways(returningKind(id)) }),
+        shown: { height: "auto", opacity: 1, x: 0 },
+        // Collapses, and slides the way it went (archived right, filed left…).
+        gone: () => ({
+          height: 0,
+          opacity: 0,
+          x: sideways(leavingKind(id)),
+          transition: { duration: 0.26, ease: [0.32, 0.72, 0, 1] },
+        }),
+      }}
+      animate="shown"
+      exit="gone"
+      transition={spring}
+      className={cn("overflow-hidden", divider && "border-t border-line")}
+    >
+      {bundle ? (
+        <BundleRow bundle={bundle} mobile renderRow={(th) => <SwipeRow thread={th} />} />
+      ) : thread ? (
+        <SwipeRow thread={thread} />
+      ) : draft ? (
+        <SwipeDraftRow draft={draft} />
+      ) : null}
+    </motion.div>
+  );
+});
+
 function ListScreen({ onPickMailbox }: { onPickMailbox: () => void }) {
   const items = useListItems();
   const scroller = useRef<HTMLDivElement>(null);
@@ -237,6 +296,7 @@ function ListScreen({ onPickMailbox }: { onPickMailbox: () => void }) {
   const noMailbox = useMail((s) => LIVE && s.ready && s.accounts.length === 0);
   const ready = useMail((s) => s.ready);
   const syncEmpty = useSyncingEmpty(items.length === 0);
+  const settled = useListSettled();
   const title = folderLabel(folder);
 
   const bundling = useBundling();
@@ -264,6 +324,11 @@ function ListScreen({ onPickMailbox }: { onPickMailbox: () => void }) {
     foldPinnedGroup(out[0], fold);
     return out;
   }, [items, folder, bundling, fold]);
+  // A long list (another folder, the end of a search) draws its first screenful at once, the rest just after.
+  const scope = useMail((s) => s.scope);
+  const rowCount = useMemo(() => groups.reduce((n, g) => n + g.items.length, 0), [groups]);
+  const rows = useRowsInBatches(rowCount, `${scope}|${folder}|${!!query}`, -1);
+  const shownGroups = useMemo(() => firstRows(groups, rows), [groups, rows]);
 
   return (
     <div ref={screen} className="absolute inset-0 flex flex-col">
@@ -336,7 +401,8 @@ function ListScreen({ onPickMailbox }: { onPickMailbox: () => void }) {
           </div>
         ) : syncEmpty ? (
           <SyncingState mobile />
-        ) : items.length === 0 && folder === "inbox" && !query && ready ? (
+        ) : items.length === 0 && !settled ? null : items.length === 0 && folder === "inbox" && !query && ready ? (
+          // Not loaded yet (above) is not empty: no "Inbox zero" until the mail had a chance to arrive.
           <InboxZero where="phone" />
         ) : items.length === 0 ? (
           <div className="px-6 pt-24 text-center">
@@ -344,7 +410,7 @@ function ListScreen({ onPickMailbox }: { onPickMailbox: () => void }) {
             <div className="mt-1 text-[14px] text-ink-3">{query ? t("Nothing matches “{query}”.", { query }) : t("Enjoy the quiet.")}</div>
           </div>
         ) : (
-          groups.map((g) => (
+          shownGroups.map((g) => (
             <section key={g.label || "all"} className="px-2.5">
               {g.label && (
                 <div className="flex items-center gap-1.5 px-3 pt-4 pb-1.5 text-[12.5px] font-semibold text-ink-3">
@@ -367,37 +433,15 @@ function ListScreen({ onPickMailbox }: { onPickMailbox: () => void }) {
               >
                 <AnimatePresence initial={false}>
                   {g.items.map((item, i) => (
-                    <motion.div
+                    <PhoneRow
                       key={item.id}
-                      layout="position"
-                      // A row that comes back while it's still leaving (Undo, a failed action) grows back to full size;
-                      // one that had already gone opens up again and slides back from where it went.
-                      // So does a pinned one that unfolds (on a fresh list AnimatePresence holds it still).
-                      initial={returningKind(item.id) || (g.fold?.open && i >= PINNED_SHOWN) ? "back" : false}
-                      variants={{
-                        back: () => ({ height: 0, opacity: 0, x: sideways(returningKind(item.id)) }),
-                        shown: { height: "auto", opacity: 1, x: 0 },
-                        // Collapses, and slides the way it went (archived right, filed left…).
-                        gone: () => ({
-                          height: 0,
-                          opacity: 0,
-                          x: sideways(leavingKind(item.id)),
-                          transition: { duration: 0.26, ease: [0.32, 0.72, 0, 1] },
-                        }),
-                      }}
-                      animate="shown"
-                      exit="gone"
-                      transition={spring}
-                      className={cn("overflow-hidden", i > 0 && "border-t border-line")}
-                    >
-                      {item.type === "bundle" ? (
-                        <BundleRow bundle={item} mobile renderRow={(th) => <SwipeRow thread={th} />} />
-                      ) : item.type === "thread" ? (
-                        <SwipeRow thread={item.thread} />
-                      ) : (
-                        <SwipeDraftRow draft={item.draft} />
-                      )}
-                    </motion.div>
+                      id={item.id}
+                      thread={item.type === "thread" ? item.thread : undefined}
+                      draft={item.type === "draft" ? item.draft : undefined}
+                      bundle={item.type === "bundle" ? item : undefined}
+                      divider={i > 0}
+                      unfolding={!!g.fold?.open && i >= PINNED_SHOWN}
+                    />
                   ))}
                 </AnimatePresence>
                 {g.fold && <PinnedFoldRow hidden={g.fold.hidden} open={g.fold.open} mobile />}
