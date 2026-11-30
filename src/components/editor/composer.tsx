@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "@tiptap/extension-image";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { Placeholder } from "@tiptap/extensions";
 import { getHTMLFromFragment } from "@tiptap/core";
@@ -44,6 +43,7 @@ import { AgentLogo } from "../activity";
 import { ScheduleMenu } from "../menus";
 import { IconButton, MailboxBadge, Tooltip, menuContentClass, menuItemClass, spring } from "../ui";
 import { Attachments } from "./attachments-extension";
+import { ComposerImage, forgetLocal, insertImage, showLocally } from "./image";
 import { BlockGutter, BlockMenu } from "./block-menu";
 import { SlashCommand } from "./slash-command";
 import { Mention } from "./mention";
@@ -88,7 +88,7 @@ function ComposerInner({ draft, variant, onClose }: { draft: Draft; variant: "fu
       }),
       TaskList,
       TaskItem.configure({ nested: true }),
-      Image,
+      ComposerImage,
       Placeholder.configure({
         placeholder: ({ node }) => (node.type.name === "heading" ? t("Heading") : isReply ? t("Write a reply, or press / for blocks…") : t("Write something, or press / for blocks…")),
       }),
@@ -176,7 +176,7 @@ function ComposerInner({ draft, variant, onClose }: { draft: Draft; variant: "fu
     if (!LIVE) {
       // The demo has no server: pictures show from memory, files as chips.
       for (const f of files) {
-        if (inline.has(f)) editor?.chain().focus().setImage({ src: URL.createObjectURL(f), alt: f.name }).run();
+        if (inline.has(f) && editor) insertImage(editor, URL.createObjectURL(f), f.name);
       }
       const local = files.filter((f) => !inline.has(f)).map((f) => ({ id: `local_${Math.random().toString(36).slice(2)}`, name: f.name, size: f.size, mime: f.type }));
       updateDraft(draft.id, { attachments: [...(currentDraft()?.attachments ?? []), ...local] });
@@ -187,33 +187,54 @@ function ComposerInner({ draft, variant, onClose }: { draft: Draft; variant: "fu
       setError(t("Attachments can be at most {mb} MB per email.", { mb: MAX_ATTACHMENTS_BYTES / 1024 / 1024 }));
       return;
     }
+    // Pictures show in the text right away, while the draft is still being saved for the upload.
+    const queued = files.map((file) => {
+      const key = Math.random().toString(36).slice(2);
+      const preview = inline.has(file) ? URL.createObjectURL(file) : null;
+      if (preview) {
+        previews.current.add(preview);
+        if (editor) insertImage(editor, preview, file.name);
+      }
+      return { file, key, preview };
+    });
+    setUploads((u) => [...u, ...queued.map(({ file, key, preview }) => ({ key, name: file.name, size: file.size, inline: !!preview, progress: 0 }))]);
     flush();
     const latest = currentDraft();
     if (latest) await saveDraftNow(latest).catch(() => {});
     await Promise.all(
-      files.map(async (file) => {
-        const key = Math.random().toString(36).slice(2);
-        const preview = inline.has(file) ? URL.createObjectURL(file) : null;
-        if (preview) editor?.chain().focus().setImage({ src: preview, alt: file.name }).run();
-        setUploads((u) => [...u, { key, name: file.name, size: file.size, inline: !!preview, progress: 0 }]);
+      queued.map(async ({ file, key, preview }) => {
         try {
           const done = await uploadAttachment(draft.id, file, {
             name: file.name,
             inline: !!preview,
             onProgress: (progress) => setUploads((u) => u.map((x) => (x.key === key ? { ...x, progress } : x))),
           });
-          if (preview) replaceImage(preview, attachmentPreviewUrl(draft.id, done.id));
+          if (preview) {
+            // The screen goes on showing the copy it has; only the text gets the uploaded file's address.
+            const uploaded = attachmentPreviewUrl(draft.id, done.id);
+            showLocally(uploaded, preview);
+            uploadedPreviews.current.add(uploaded);
+            replaceImage(preview, uploaded);
+          }
           updateDraft(draft.id, { attachments: [...(currentDraft()?.attachments ?? []), done] });
           setUploads((u) => u.filter((x) => x.key !== key));
         } catch (err) {
           if (preview) replaceImage(preview, null);
           setUploads((u) => u.map((x) => (x.key === key ? { ...x, error: t((err as Error).message) } : x)));
-        } finally {
-          if (preview) setTimeout(() => URL.revokeObjectURL(preview), 30_000);
         }
       }),
     );
   };
+  // Local copies of pasted pictures live as long as the composer: undo or dragging a picture draws it anew.
+  const previews = useRef(new Set<string>());
+  const uploadedPreviews = useRef(new Set<string>());
+  useEffect(
+    () => () => {
+      for (const url of previews.current) URL.revokeObjectURL(url);
+      for (const src of uploadedPreviews.current) forgetLocal(src);
+    },
+    [],
+  );
   const currentDraft = () => useMail.getState().drafts[draft.id];
 
   // A forward: the forwarded email's files are being copied into this draft (src/lib/forward-files.ts).

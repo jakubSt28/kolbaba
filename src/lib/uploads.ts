@@ -1,5 +1,6 @@
 import { tk } from "./i18n";
 import { ApiError } from "./live";
+import { shrinkTarget, worthShrinking, type ShrinkRequest, type ShrinkResponse } from "./shrink";
 import type { DraftAttachment } from "./types";
 
 /** Matches the server: a web function takes at most 4.5 MB per request. */
@@ -45,25 +46,48 @@ export async function deleteAttachment(draftId: string, attachmentId: string) {
 export const attachmentPreviewUrl = (draftId: string, attachmentId: string) => `/api/drafts/${draftId}/attachments/${attachmentId}`;
 
 /**
- * Photos pasted into an email are scaled to at most 2000 px and re-encoded as JPEG: a phone photo
- * goes from ~4 MB to a few hundred kB. PNG and GIF (screenshots, animations) stay as they are, and so
- * does anything the browser can't decode (HEIC outside Safari).
+ * Pictures pasted into an email are scaled to at most 2000 px: a phone photo goes from ~4 MB to a few
+ * hundred kB (re-encoded as JPEG), a Retina screenshot from ~10 MB to a fraction (it stays a PNG, so
+ * text stays sharp). GIFs (animations) stay as they are, and so does anything the browser can't decode
+ * (HEIC outside Safari). The work happens in a worker where the browser can, so typing doesn't stop.
  */
 export async function shrinkPhoto(file: File): Promise<File> {
-  if (!/^image\/(jpeg|webp|heic|heif)$/.test(file.type) || file.size < 800_000) return file;
-  try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
-    if (!blob || blob.size >= file.size) return file;
-    return new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
-  } catch {
-    return file;
-  }
+  if (!worthShrinking(file)) return file;
+  const blob = await (canShrinkInWorker() ? shrinkInWorker(file) : shrinkHere(file)).catch(() => null);
+  if (!blob || blob.size >= file.size) return file;
+  const ext = blob.type === "image/png" ? ".png" : ".jpg";
+  return new File([blob], file.name.replace(/\.\w+$/, "") + ext, { type: blob.type });
+}
+
+const canShrinkInWorker = () =>
+  typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" && "convertToBlob" in OffscreenCanvas.prototype;
+
+function shrinkInWorker(file: Blob) {
+  return new Promise<Blob | null>((resolve, reject) => {
+    const worker = new Worker(new URL("./shrink-worker.ts", import.meta.url), { type: "module" });
+    worker.onmessage = (event: MessageEvent<ShrinkResponse>) => {
+      worker.terminate();
+      resolve(event.data.blob);
+    };
+    worker.onerror = (event) => {
+      worker.terminate();
+      reject(new Error(event.message));
+    };
+    worker.postMessage({ file } satisfies ShrinkRequest);
+  });
+}
+
+/** Older browsers without OffscreenCanvas: the same on the page (it stalls for a moment). */
+async function shrinkHere(file: Blob): Promise<Blob | null> {
+  const bitmap = await createImageBitmap(file);
+  const { width, height } = shrinkTarget(bitmap.width, bitmap.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+  const type = file.type === "image/png" ? "image/png" : "image/jpeg";
+  return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.85));
 }
 
 export function formatSize(bytes: number, locale: string) {

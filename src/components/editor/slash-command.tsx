@@ -3,6 +3,7 @@
 import { Extension, type Editor, type Range } from "@tiptap/core";
 import { ReactRenderer } from "@tiptap/react";
 import Suggestion, { type SuggestionKeyDownProps, type SuggestionProps } from "@tiptap/suggestion";
+import { insertImage } from "./image";
 import {
   CodeXml,
   Heading1,
@@ -68,7 +69,7 @@ export const SLASH_ITEMS: SlashItem[] = [
         // The composer uploads it to the draft; without one (the demo), a local preview has to do.
         const insert = e.storage.attachments?.insertImage;
         if (insert) insert(file);
-        else e.chain().focus().setImage({ src: URL.createObjectURL(file), alt: file.name }).run();
+        else insertImage(e, URL.createObjectURL(file), file.name);
       };
       input.click();
     },
