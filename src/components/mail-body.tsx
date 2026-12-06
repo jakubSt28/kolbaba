@@ -40,6 +40,9 @@ function srcDoc(html: string, rich: boolean, dark: boolean, allowRemote: boolean
 <style>
 html,body{margin:0}
 body{display:flow-root}
+/* Mail templates often set html,body{height:100%!important}; in a frame that is the frame's own height,
+   so the measured body never grows past the first 80px. Higher specificity than theirs, so ours wins. */
+html:root,html:root>body{height:auto!important;min-height:0!important;max-height:none!important}
 body{font:15px/1.6 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere;-webkit-text-size-adjust:100%}
 img{max-width:100%;height:auto}
 table{max-width:100%}
