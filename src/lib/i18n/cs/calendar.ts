@@ -40,8 +40,10 @@ export const calendar: Dictionary = {
   "Ends at": "Končí v",
   "Ends on": "Končí dne",
   "All day": "Celý den",
-  "Add a place": "Přidej místo",
+  "Add a place or address": "Přidej místo nebo adresu",
   Place: "Místo",
+  Places: "Místa",
+  "Open in maps": "Otevřít v mapách",
   Guests: "Hosté",
   "Add guests by email": "Přidej hosty e-mailem",
   "Add another guest": "Přidej dalšího hosta",
@@ -243,6 +245,8 @@ export const calendar: Dictionary = {
   "Importing an .ics file": "Import souboru .ics",
   "Following a calendar by link": "Sledování kalendáře přes odkaz",
   "Joining a call from the calendar": "Připojení k hovoru z kalendáře",
+  "Picking a suggested place for an event": "Výběr navrženého místa u události",
+  "Opening an event's place on a map": "Otevření místa události na mapě",
 
   // Search
   "Search events": "Hledat v událostech",

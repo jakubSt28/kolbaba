@@ -56,6 +56,13 @@ export const env = {
   get microsoftClientSecret() {
     return required("MICROSOFT_CLIENT_SECRET");
   },
+  /**
+   * Places API (New) key for the place suggestions in the event editor (src/server/places.ts). Without it,
+   * suggestions come from Photon, a free search over OpenStreetMap.
+   */
+  get googleMapsKey() {
+    return optional("GOOGLE_MAPS_API_KEY");
+  },
   get googlePubsubTopic() {
     return optional("GOOGLE_PUBSUB_TOPIC");
   },

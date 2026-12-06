@@ -107,6 +107,9 @@ Everything is set in the `.env` file (it describes each setting) and applies aft
   of type Web application with the redirect URIs `https://YOUR-DOMAIN/api/auth/google/callback` and
   `https://YOUR-DOMAIN/api/accounts/google/callback`, turn on the Gmail API (and the Google Calendar API for
   Google calendars), set the app to "In production", and fill in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+- **Place suggestions from Google Maps:** while an event's place is typed, suggestions come from Photon (a free
+  search over OpenStreetMap) out of the box. For Google Maps instead, turn on "Places API (New)" in Google Cloud
+  and fill in `GOOGLE_MAPS_API_KEY`.
 - **Outlook and Microsoft 365:** register an app in [Microsoft Entra](https://entra.microsoft.com) for "Any Entra
   ID tenant + personal Microsoft accounts", with the redirect URI (Web)
   `https://YOUR-DOMAIN/api/accounts/microsoft/callback`. Delegated permissions: Graph `openid`, `email`, `profile`,

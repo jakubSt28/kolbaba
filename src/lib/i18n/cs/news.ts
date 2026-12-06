@@ -12,6 +12,9 @@ export const news: Dictionary = {
   "New@@news": "Novinky",
 
   // Release notes
+  "Events find the address of their place": "Události si dohledají adresu svého místa",
+  "Start typing a place for an event and Kolbaba suggests real places and addresses. Pick one and the event gets its full address. Anything else you write stays as you wrote it. In the event, tap the place to open it in Google Maps.":
+    "Začni u události psát místo a Kolbaba ti nabídne skutečná místa a adresy. Když jedno vybereš, událost dostane celou adresu. Cokoli jiného zůstane tak, jak to napíšeš. V události pak na místo klepni a otevře se v Google Mapách.",
   "Mail from Seznam arrives faster": "Pošta ze Seznamu chodí rychleji",
   "New mail in Seznam and other mailboxes that can't announce it on their own now shows up in Kolbaba within half a minute, not after two.":
     "Nový mail na Seznamu a v dalších schránkách, které ho neumí samy ohlásit, se teď v Kolbabě objeví do půl minuty, ne až za dvě.",

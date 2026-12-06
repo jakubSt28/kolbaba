@@ -103,6 +103,9 @@ Všechno se nastavuje v souboru `.env` (popis je v něm) a platí po `docker com
   typu Web application s přesměrováním `https://TVOJE-DOMENA/api/auth/google/callback`
   a `https://TVOJE-DOMENA/api/accounts/google/callback`, zapni Gmail API, přepni aplikaci do stavu
   „In production“ a vyplň `GOOGLE_CLIENT_ID` a `GOOGLE_CLIENT_SECRET`.
+- **Návrhy míst z Google Map:** když u události píšeš místo, návrhy jsou v základu z Photonu (bezplatné
+  vyhledávání v OpenStreetMap). Chceš-li Google Mapy, zapni v Google Cloud „Places API (New)“ a vyplň
+  `GOOGLE_MAPS_API_KEY`.
 - **Outlook a Microsoft 365:** registrace aplikace v [Microsoft Entra](https://entra.microsoft.com) pro
   „Any Entra ID tenant + personal Microsoft accounts“, přesměrování (Web)
   `https://TVOJE-DOMENA/api/accounts/microsoft/callback`. Delegovaná oprávnění: Graph `openid`, `email`, `profile`,

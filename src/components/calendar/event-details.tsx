@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Popover } from "radix-ui";
 import { useMemo, useState } from "react";
 import { eventSpan, formatWhen } from "@/lib/calendar/dates";
+import { isLink, mapsUrl } from "@/lib/calendar/places";
 import { describeRule } from "@/lib/calendar/recurrence";
 import { useCalendar } from "@/lib/calendar/store";
 import type { AttendeeStatus, CalEvent, EditScope } from "@/lib/calendar/types";
@@ -174,7 +175,18 @@ function EventDetails({ event, mobile }: { event: CalEvent; mobile?: boolean }) 
       {event.location && (
         <div className="flex gap-2.5">
           <MapPin size={15} className={icon} />
-          <span className="min-w-0 break-words text-ink-2">{event.location}</span>
+          {/* The place opens on a map (a link opens as it is); what's written stays the text. */}
+          <a
+            href={isLink(event.location) ? event.location.trim() : mapsUrl(event.location)}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={isLink(event.location) ? undefined : t("Open in maps")}
+            onClick={() => track("calPlace")}
+            className="group min-w-0 break-words text-ink-2 decoration-ink-3/50 underline-offset-2 hover:text-ink hover:underline"
+          >
+            {event.location}
+            <ExternalLink size={12} className="ml-1 inline-block align-[-1px] text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" />
+          </a>
         </div>
       )}
 

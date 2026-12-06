@@ -16,6 +16,7 @@ import { Toggle } from "../settings";
 import { hueStyle } from "../ui";
 import { askDelete, askScope } from "./event-details";
 import { Picker, ReminderPicker } from "./picker";
+import { PlaceField } from "./place-field";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const timeValue = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -243,7 +244,7 @@ function EditorForm({ eventId, initial, mobile }: { eventId?: string; initial: E
         </Line>
 
         <Line icon={<MapPin size={16} />}>
-          <input value={draft.location} onChange={(e) => set({ location: e.target.value })} maxLength={300} placeholder={t("Add a place")} aria-label={t("Place")} className={cn(text, "h-9 w-full")} />
+          <PlaceField value={draft.location} onChange={(location) => set({ location })} className={cn(text, "h-9 w-full")} />
         </Line>
 
         {canInvite && (

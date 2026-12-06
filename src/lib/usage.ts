@@ -25,7 +25,7 @@ export const FEATURE_GROUPS = [
   },
   {
     title: tk("Calendar"),
-    features: ["calOpen", "calEventNew", "calEventEdit", "calEventDelete", "calRsvp", "calFilter", "calView", "calConnect", "calImport", "calFeed", "calJoin", "calMove", "calSearch", "calReminder"],
+    features: ["calOpen", "calEventNew", "calEventEdit", "calEventDelete", "calRsvp", "calFilter", "calView", "calConnect", "calImport", "calFeed", "calJoin", "calMove", "calSearch", "calReminder", "calPlacePick", "calPlace"],
   },
   {
     title: tk("Tasks"),
@@ -115,6 +115,8 @@ export const FEATURE_LABELS: Record<Feature, string> = {
   calMove: tk("Moving an event by dragging"),
   calSearch: tk("Searching events"),
   calReminder: tk("Setting an event's own reminder"),
+  calPlacePick: tk("Picking a suggested place for an event"),
+  calPlace: tk("Opening an event's place on a map"),
   tasksOpen: tk("Opening the tasks"),
   taskNew: tk("New task"),
   taskQuick: tk("A day or priority typed with the task"),

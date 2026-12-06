@@ -66,6 +66,15 @@ export type NewsAction =
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: "2026-12-06-calendar-places",
+    date: "2026-12-06",
+    icon: "calendar",
+    title: tk("Events find the address of their place"),
+    body: tk(
+      "Start typing a place for an event and Kolbaba suggests real places and addresses. Pick one and the event gets its full address. Anything else you write stays as you wrote it. In the event, tap the place to open it in Google Maps.",
+    ),
+  },
+  {
     id: "2026-11-27-seznam-faster",
     date: "2026-11-27",
     icon: "mailboxes",
