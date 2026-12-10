@@ -20,10 +20,12 @@ function clickLink(href: string, filename: string) {
 }
 
 /**
- * A Home Screen app on iPhone and iPad ignores `download`: it shows the file instead, in a preview with no way
- * back to the app. There the file goes to the share sheet, whose "Save to Files" is the phone's download.
+ * A Home Screen app on iPhone and iPad ignores `download`: it shows the file in place of the app, with no way back.
+ * There a download opens in a window of its own (Safari over the app, with Done), which saves the file to Files.
+ * A web app on a Mac downloads like the browser, so this is touch screens only.
  */
-export const downloadsOpenInstead = () => typeof navigator !== "undefined" && (navigator as { standalone?: boolean }).standalone === true;
+export const downloadsOpenInstead = () =>
+  typeof navigator !== "undefined" && (navigator as { standalone?: boolean }).standalone === true && navigator.maxTouchPoints > 0;
 
 async function share(files: File[]) {
   try {
@@ -42,15 +44,14 @@ async function share(files: File[]) {
 const sharable = (files: File[]) => typeof navigator.canShare === "function" && navigator.canShare({ files });
 
 /**
- * One file into the phone or the computer's Downloads. `href` is its address (an attachment with `?download`,
- * or a blob URL); `blob`, when the file is already here, saves fetching it again. Throws when it can't be fetched.
+ * One file into the phone or the computer's Downloads. `href` is its address: an attachment with `?download`,
+ * or a blob URL with its `blob` (a zip made here), which on a Home Screen iPhone only the share sheet can save.
  */
 export async function saveFile(name: string, href: string, blob?: Blob) {
   if (!downloadsOpenInstead()) return clickLink(href, name);
   if (!blob) {
-    const res = await fetch(href);
-    if (!res.ok) throw new Error(`Download failed with ${res.status}`);
-    blob = await res.blob();
+    window.open(href, "_blank");
+    return;
   }
   const file = new File([blob], name, { type: blob.type || "application/octet-stream" });
   if (!sharable([file])) return clickLink(href, name);
