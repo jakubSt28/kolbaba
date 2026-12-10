@@ -39,6 +39,8 @@ export interface TaskList {
   name: string;
   /** An emoji in place of the icon ("🏡"), or null. */
   emoji: string | null;
+  /** A picture of the user's own in place of the icon (a small data: URL); shown over the emoji. */
+  image: string | null;
   /** A list's folder. */
   folderId: string | null;
   order: number;
@@ -55,11 +57,12 @@ export type TaskPatch = Partial<Pick<Task, "title" | "notes" | "priority" | "due
 /** A new task: the client picks its id, so it can be changed before the server has answered. */
 export type TaskInput = Pick<Task, "id" | "title" | "notes" | "priority" | "due" | "time" | "order" | "listId" | "repeat">;
 
-/** The fixed views, or one of the user's lists (`list:<id>`). */
-export type TaskView = "today" | "next7" | "inbox" | "completed" | "trash" | `list:${string}`;
-
-export const listView = (id: string): TaskView => `list:${id}`;
-export const viewListId = (view: TaskView) => (view.startsWith("list:") ? view.slice(5) : null);
+/**
+ * What the list shows: today, the next 7 days, every open task (the Inbox), what's done, Trash. The
+ * user's lists don't have views of their own: they filter whichever of these is open (see `filter`
+ * in ./store.ts), so "Today" with "Work" picked is today's work.
+ */
+export type TaskView = "today" | "next7" | "inbox" | "completed" | "trash";
 
 export type TaskSort = "date" | "priority" | "title" | "manual";
 

@@ -19,7 +19,8 @@ import { Drawer, useDrawerSwipe } from "../mobile-shell";
 import { menuContentClass, menuItemClass, Tooltip } from "../ui";
 import { TaskPlusIcon } from "./task-bits";
 import { TaskDetails } from "./task-details";
-import { TaskList, useSections, useViewTitle } from "./task-list";
+import { ListIconPickerHost } from "./list-icon-picker";
+import { FilterChips, TaskList, useSections, useViewTitle } from "./task-list";
 import { TaskSelectionBar, TaskSelectionTop, useChecked } from "./task-selection";
 import { openTickTickImport, TickTickImportHost } from "./ticktick-import";
 
@@ -48,7 +49,7 @@ function useTasksData() {
 /** The tasks on screen from top to bottom, folded sections left out: what J and K step through. */
 function shownIds() {
   const s = useTasks.getState();
-  return sectionsOf(s.tasks, s.view, sortOf(s.sorts, s.view), new Date())
+  return sectionsOf(s.tasks, s.view, sortOf(s.sorts, s.view), new Date(), s.filter)
     .filter((sec) => !isFolded(s.folded, s.view, sec))
     .flatMap((sec) => sec.tasks.map((x) => x.id));
 }
@@ -192,8 +193,12 @@ export function TasksMain() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <TickTickImportHost />
-      <header className="flex h-14 shrink-0 items-center gap-1 pr-3 pl-5">
-        <h1 className="min-w-0 flex-1 truncate text-[19px] font-semibold tracking-[-0.02em]">{title}</h1>
+      <ListIconPickerHost />
+      <header className="flex h-14 shrink-0 items-center gap-3 pr-3 pl-5">
+        <h1 className="shrink-0 truncate text-[19px] font-semibold tracking-[-0.02em]">{title}</h1>
+        <div className="min-w-0 flex-1">
+          <FilterChips />
+        </div>
         <ViewMenus view={view} />
       </header>
       <div className="min-h-0 flex-1">
@@ -236,6 +241,7 @@ export function MobileTasks() {
         </div>
       )}
       <h1 className="shrink-0 truncate px-4 pb-2 text-[28px] leading-tight font-bold tracking-[-0.03em]">{title}</h1>
+      <FilterChips className="shrink-0 px-4 pb-2" />
       <div className="mx-2 mb-[calc(var(--tab-bar-space)+10px)] min-h-0 flex-1 overflow-hidden rounded-[20px] bg-solid pt-1 shadow-[var(--shadow-panel)]">
         <TaskList mobile />
       </div>
@@ -249,6 +255,7 @@ export function MobileTasks() {
       <AnimatePresence>{selected && <TaskScreen onBack={close} />}</AnimatePresence>
       <Drawer />
       <TickTickImportHost />
+      <ListIconPickerHost />
     </div>
   );
 }

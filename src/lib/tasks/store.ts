@@ -8,7 +8,7 @@ import { track } from "../usage";
 import { dayFrom, dropPlace, droppedInto, dueLabel, sortKeepsHand, splitEmoji, topOrder, type TaskSection } from "./logic";
 import { buildMockLists, buildMockTasks } from "./mock";
 import { nextDue } from "./repeat";
-import { newListId, newTaskId, viewListId, type Task, type TaskList, type TaskPatch, type TaskSort, type TaskView, type TasksPage } from "./types";
+import { newListId, newTaskId, type Task, type TaskList, type TaskPatch, type TaskSort, type TaskView, type TasksPage } from "./types";
 
 /**
  * The tasks' own store, beside the mail's and the calendar's. Every change shows at once and goes
@@ -26,6 +26,8 @@ interface TasksState {
   moreCompleted: boolean;
   loadingMore: boolean;
   view: TaskView;
+  /** Lists picked in the sidebar: the view shows only their tasks. Empty: every task. */
+  filter: string[];
   /** The task open in the details. */
   selectedId: string | null;
   /** Tasks picked on a phone (a long press), for changing several at once. */
@@ -41,6 +43,9 @@ interface TasksState {
   refresh: () => Promise<void>;
   loadMore: () => Promise<void>;
   setView: (view: TaskView) => void;
+  /** A list in or out of the filter; `only` picks it alone (or, when it's the only one already, none). */
+  toggleFilter: (id: string, only?: boolean) => void;
+  clearFilter: () => void;
   select: (id: string | null) => void;
   toggleChecked: (id: string) => void;
   setChecked: (ids: string[]) => void;
@@ -62,6 +67,8 @@ interface TasksState {
   /** A new list or folder at the end ("🏡 Garden": the emoji goes in place of its icon). */
   addList: (kind: TaskList["kind"], name: string, folderId?: string | null) => TaskList;
   renameList: (id: string, name: string) => void;
+  /** An emoji or a picture of the user's own in place of the list's icon; both null: the plain icon. */
+  setListIcon: (id: string, icon: { emoji: string | null; image: string | null }) => void;
   /** Into a folder (or out of one, with null), at its end. */
   moveListTo: (id: string, folderId: string | null) => void;
   /** One place up or down among the lists and folders beside it. */
@@ -75,10 +82,11 @@ interface TasksState {
 const VIEW_KEY = "kolbaba.tasks.view";
 const SORT_KEY = "kolbaba.tasks.sort";
 const FOLD_KEY = "kolbaba.tasks.folded";
+const FILTER_KEY = "kolbaba.tasks.filter";
 
 const VIEWS: TaskView[] = ["today", "next7", "inbox", "completed", "trash"];
-/** A view saved last time that's still there (a list may have gone since). */
-const knownView = (view: TaskView | null, lists: TaskList[]) => !!view && (VIEWS.includes(view) || lists.some((l) => l.kind === "list" && l.id === viewListId(view)));
+/** The lists of a filter that are still there (one may have gone since, on another device). */
+const knownFilter = (filter: string[], lists: TaskList[]) => filter.filter((id) => lists.some((l) => l.kind === "list" && l.id === id));
 
 const readJson = <T>(key: string, fallback: T): T => {
   try {
@@ -102,7 +110,7 @@ export const canReorder = (sorts: Partial<Record<TaskView, TaskSort>>, view: Tas
 
 /** How a section starts: what's done folds away in the Inbox, and shows in Today and the 7 days. */
 export const isFolded = (folded: Record<string, boolean>, view: TaskView, section: TaskSection) =>
-  folded[`${view}:${section.key}`] ?? (!!section.done && (view === "inbox" || viewListId(view) !== null));
+  folded[`${view}:${section.key}`] ?? (!!section.done && view === "inbox");
 
 /** The lists and folders at the top of the sidebar, or inside one folder, in their order. */
 export const siblingsOf = (lists: TaskList[], folderId: string | null) => lists.filter((l) => l.folderId === folderId).sort((a, b) => a.order - b.order);
@@ -162,7 +170,11 @@ export const useTasks = create<TasksState>()((set, get) => {
     // A change made meanwhile isn't in this answer yet: the next one will have it.
     if (!force && (edits !== started || pending > 0)) return;
     set({ tasks: page.tasks, lists: page.lists, moreCompleted: page.moreCompleted, ready: true });
-    if (!knownView(get().view, page.lists)) set({ view: "inbox" });
+    const filter = knownFilter(get().filter, page.lists);
+    if (filter.length !== get().filter.length) {
+      set({ filter });
+      writeJson(FILTER_KEY, filter);
+    }
   };
   const sendList = (id: string, request: () => Promise<unknown>) => send(`list:${id}`, request, resync);
 
@@ -173,6 +185,7 @@ export const useTasks = create<TasksState>()((set, get) => {
     moreCompleted: false,
     loadingMore: false,
     view: "today",
+    filter: [],
     selectedId: null,
     checked: [],
     sorts: {},
@@ -181,9 +194,14 @@ export const useTasks = create<TasksState>()((set, get) => {
 
     init: async () => {
       if (typeof window !== "undefined" && !get().ready) {
-        const view = readJson<TaskView | null>(VIEW_KEY, null);
-        // A list's view is checked once the lists are here (load).
-        set({ sorts: readJson(SORT_KEY, {}), folded: readJson(FOLD_KEY, {}), ...(view && (LIVE || knownView(view, get().lists)) ? { view } : {}) });
+        const saved = readJson<string | null>(VIEW_KEY, null);
+        let filter = readJson<string[]>(FILTER_KEY, []);
+        // Lists used to be views of their own ("list:<id>"): such a view is now the Inbox, filtered to that list.
+        const old = saved?.startsWith("list:") ? saved.slice(5) : null;
+        if (old) filter = [old];
+        const view = old ? "inbox" : VIEWS.includes(saved as TaskView) ? (saved as TaskView) : null;
+        // The filter's lists are checked once the lists are here (load).
+        set({ sorts: readJson(SORT_KEY, {}), folded: readJson(FOLD_KEY, {}), filter: LIVE ? filter : knownFilter(filter, get().lists), ...(view ? { view } : {}) });
       }
       if (!LIVE || get().ready) return;
       try {
@@ -216,6 +234,18 @@ export const useTasks = create<TasksState>()((set, get) => {
       if (get().view === view) return;
       set({ view, selectedId: null, checked: [] });
       writeJson(VIEW_KEY, view);
+    },
+    toggleFilter: (id, only) => {
+      const now = get().filter;
+      const filter = only ? (now.length === 1 && now[0] === id ? [] : [id]) : now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
+      set({ filter, selectedId: null, checked: [] });
+      writeJson(FILTER_KEY, filter);
+      track("taskFilter");
+    },
+    clearFilter: () => {
+      if (!get().filter.length) return;
+      set({ filter: [], selectedId: null, checked: [] });
+      writeJson(FILTER_KEY, []);
     },
     select: (selectedId) => set({ selectedId }),
     toggleChecked: (id) => set((s) => ({ checked: s.checked.includes(id) ? s.checked.filter((x) => x !== id) : [...s.checked, id] })),
@@ -356,7 +386,7 @@ export const useTasks = create<TasksState>()((set, get) => {
     addList: (kind, full, folderId = null) => {
       const { emoji, name } = splitEmoji(full);
       const siblings = siblingsOf(get().lists, kind === "folder" ? null : folderId);
-      const list: TaskList = { id: newListId(), kind, name, emoji, folderId: kind === "folder" ? null : folderId, order: (siblings.at(-1)?.order ?? 0) + 1024 };
+      const list: TaskList = { id: newListId(), kind, name, emoji, image: null, folderId: kind === "folder" ? null : folderId, order: (siblings.at(-1)?.order ?? 0) + 1024 };
       edits++;
       set((s) => ({ lists: [...s.lists, list] }));
       track("taskList");
@@ -369,6 +399,12 @@ export const useTasks = create<TasksState>()((set, get) => {
       edits++;
       set((s) => ({ lists: s.lists.map((l) => (l.id === id ? { ...l, name, emoji } : l)) }));
       sendList(id, () => api.patch(`/api/tasks/lists/${id}`, { name, emoji }));
+    },
+    setListIcon: (id, { emoji, image }) => {
+      edits++;
+      set((s) => ({ lists: s.lists.map((l) => (l.id === id ? { ...l, emoji, image } : l)) }));
+      track("taskListIcon");
+      sendList(id, () => api.patch(`/api/tasks/lists/${id}`, { emoji, image }));
     },
     moveListTo: (id, folderId) => {
       const order = (siblingsOf(get().lists, folderId).at(-1)?.order ?? 0) + 1024;
@@ -400,8 +436,9 @@ export const useTasks = create<TasksState>()((set, get) => {
           list.kind === "list"
             ? s.tasks.map((x) => (x.listId !== id ? x : x.completedAt === null ? { ...x, listId: null, deletedAt: x.deletedAt ?? now } : { ...x, listId: null }))
             : s.tasks,
-        view: s.view === `list:${id}` ? "inbox" : s.view,
+        filter: s.filter.filter((x) => x !== id),
       }));
+      writeJson(FILTER_KEY, get().filter);
       sendList(id, () => api.del(`/api/tasks/lists/${id}`));
     },
     importTickTick: async (csv) => {

@@ -61,7 +61,7 @@ export const toTask = (r: Row): Task => ({
   repeat: r.repeat,
 });
 
-const toList = (r: typeof schema.taskLists.$inferSelect): TaskList => ({ id: r.id, kind: r.kind, name: r.name, emoji: r.emoji, folderId: r.folderId, order: r.sortOrder });
+const toList = (r: typeof schema.taskLists.$inferSelect): TaskList => ({ id: r.id, kind: r.kind, name: r.name, emoji: r.emoji, image: r.image, folderId: r.folderId, order: r.sortOrder });
 
 const mine = (userId: string, id: string) => and(eq(schema.tasks.userId, userId), eq(schema.tasks.id, id));
 
@@ -202,14 +202,23 @@ export async function emptyTrash(userId: string) {
 
 /* ----------------------------------- Lists ---------------------------------- */
 
+/** A list's own picture: small PNG, JPEG or WebP the app already cropped (96 px is a few kB). */
+const LIST_IMAGE = /^data:image\/(?:webp|png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
+const MAX_LIST_IMAGE = 60_000;
+
 const listFields = {
   name: z.string().trim().min(1, { error: tk("Give it a name") }).max(80, { error: tk("That name is a little long") }),
   emoji: z.string().max(16).nullable(),
+  image: z
+    .string()
+    .max(MAX_LIST_IMAGE, { error: tk("That picture is too big") })
+    .regex(LIST_IMAGE, { error: tk("Use a PNG, JPEG or WebP picture") })
+    .nullable(),
   folderId: z.string().regex(LIST_ID).nullable(),
   order: z.number().finite(),
 };
 
-export const ListBody = z.object({ id: z.string().regex(LIST_ID), kind: z.enum(["list", "folder"]), ...listFields, folderId: listFields.folderId.default(null) });
+export const ListBody = z.object({ id: z.string().regex(LIST_ID), kind: z.enum(["list", "folder"]), ...listFields, image: listFields.image.default(null), folderId: listFields.folderId.default(null) });
 export const ListPatchBody = z.object(listFields).partial();
 
 const mineList = (userId: string, id: string) => and(eq(schema.taskLists.userId, userId), eq(schema.taskLists.id, id));
@@ -228,7 +237,7 @@ export async function createTaskList(userId: string, input: z.output<typeof List
   await assertFolder(userId, folderId);
   const [row] = await db()
     .insert(schema.taskLists)
-    .values({ id: input.id, userId, kind: input.kind, name: input.name, emoji: input.emoji || null, folderId, sortOrder: input.order })
+    .values({ id: input.id, userId, kind: input.kind, name: input.name, emoji: input.emoji || null, image: input.image, folderId, sortOrder: input.order })
     .onConflictDoNothing()
     .returning();
   if (row) return toList(row);
@@ -247,6 +256,7 @@ export async function updateTaskList(userId: string, id: string, patch: z.output
     .set({
       ...(patch.name !== undefined ? { name: patch.name } : {}),
       ...(patch.emoji !== undefined ? { emoji: patch.emoji || null } : {}),
+      ...(patch.image !== undefined ? { image: patch.image } : {}),
       ...(patch.folderId !== undefined ? { folderId: patch.folderId } : {}),
       ...(patch.order !== undefined ? { sortOrder: patch.order } : {}),
     })

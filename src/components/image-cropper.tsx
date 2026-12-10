@@ -18,11 +18,14 @@ type View = { zoom: number; x: number; y: number };
 export function ImageCropper({
   file,
   frame = 232,
+  out = OUT,
   onCancel,
   onDone,
 }: {
   file: File;
   frame?: number;
+  /** Size of the result in px (a list's icon needs far less than a mailbox picture). */
+  out?: number;
   onCancel: () => void;
   onDone: (dataUrl: string) => void | Promise<void>;
 }) {
@@ -109,10 +112,10 @@ export function ImageCropper({
     try {
       const scale = base * view.zoom;
       const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = OUT;
+      canvas.width = canvas.height = out;
       const ctx = canvas.getContext("2d")!;
       ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(img, -view.x / scale, -view.y / scale, frame / scale, frame / scale, 0, 0, OUT, OUT);
+      ctx.drawImage(img, -view.x / scale, -view.y / scale, frame / scale, frame / scale, 0, 0, out, out);
       await onDone(await encode(canvas));
     } finally {
       setBusy(false);

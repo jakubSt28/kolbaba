@@ -66,6 +66,16 @@ export type NewsAction =
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: "2026-12-10-task-list-filter",
+    date: "2026-12-10",
+    icon: "tasks",
+    title: tk("Show only some lists' tasks, and give a list your own picture"),
+    body: tk(
+      "Click a list in the tasks' sidebar and Today, the next 7 days or the Inbox show only its tasks. Click more lists to see several, or click a list again to see everything. Each task shows its list's icon right after its title. In a list's menu, Change icon picks an emoji or uploads a picture of your own, such as a logo.",
+    ),
+    action: "tasks",
+  },
+  {
     id: "2026-12-06-calendar-places",
     date: "2026-12-06",
     icon: "calendar",

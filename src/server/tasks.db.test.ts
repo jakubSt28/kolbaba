@@ -2,7 +2,7 @@ import { eq, like } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { newListId, newTaskId } from "@/lib/tasks/types";
 import { db, schema } from "./db";
-import { createTask, createTaskList, deleteTask, deleteTaskList, emptyTrash, ListBody, listTasks, TaskBody, TaskPatchBody, updateTask, updateTaskList } from "./tasks";
+import { createTask, createTaskList, deleteTask, deleteTaskList, emptyTrash, ListBody, ListPatchBody, listTasks, TaskBody, TaskPatchBody, updateTask, updateTaskList } from "./tasks";
 
 const DOMAIN = "tasks-test.invalid";
 let me = "";
@@ -125,6 +125,19 @@ describe("lists", () => {
     await expect(updateTaskList(other, garden.id, { name: "Mine" })).rejects.toMatchObject({ status: 404 });
     // Folders don't go into folders.
     await expect(updateTaskList(me, folder.id, { folderId: folder.id })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("take a small picture of the user's own as their icon, and only that", async () => {
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const made = await createTaskList(me, list({ name: "Logo" }));
+    expect(made.image).toBeNull();
+    const pictured = await updateTaskList(me, made.id, ListPatchBody.parse({ image: png, emoji: null }));
+    expect(pictured.image).toBe(png);
+    expect((await listTasks(me)).lists.find((l) => l.id === made.id)?.image).toBe(png);
+    for (const bad of ["data:image/svg+xml;base64,PHN2Zz4=", "https://evil.example/x.png", `data:image/png;base64,${"A".repeat(80_000)}`]) {
+      expect(ListPatchBody.safeParse({ image: bad }).success).toBe(false);
+    }
+    expect((await updateTaskList(me, made.id, ListPatchBody.parse({ image: null }))).image).toBeNull();
   });
 
   it("deleted, send their open tasks to Trash; a folder taken apart keeps its lists", async () => {

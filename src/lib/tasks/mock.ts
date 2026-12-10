@@ -8,6 +8,7 @@ export function buildMockLists(): TaskList[] {
     kind,
     name,
     emoji,
+    image: null,
     folderId,
     order: n * 1024,
   });

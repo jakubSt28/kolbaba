@@ -1,16 +1,29 @@
 "use client";
 
-import { Check, ChevronLeft, ChevronRight, Circle, Clock, Flag, Moon, Repeat, Sun, Sunrise, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Circle, Clock, Flag, Folder, List, Moon, Repeat, Sun, Sunrise, X } from "lucide-react";
 import { DropdownMenu, Popover } from "radix-ui";
 import { useState, type ReactNode } from "react";
 import { addMonths, dayKey, formatMonth, monthGrid, parseDay, sameDay, startOfMonth, weekdayShort } from "@/lib/calendar/dates";
 import { t } from "@/lib/i18n";
 import { clockOf, dayFrom, priorityLabel } from "@/lib/tasks/logic";
 import { repeatChoices, ruleLabel } from "@/lib/tasks/repeat";
-import { PRIORITIES, type Priority, type Task } from "@/lib/tasks/types";
+import { PRIORITIES, type Priority, type Task, type TaskList } from "@/lib/tasks/types";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { menuContentClass, menuItemClass, Tooltip } from "../ui";
+
+/* -------------------------------- List icon ------------------------------- */
+
+/** A list's own picture, its emoji, or the list (folder) icon; `size` is the icon's box in px. */
+export function ListIcon({ list, size = 15, folderIcon }: { list: Pick<TaskList, "emoji" | "image" | "kind">; size?: number; folderIcon?: ReactNode }) {
+  if (list.image) {
+    // eslint-disable-next-line @next/next/no-img-element -- a data: URL of a few kB, nothing for next/image to do
+    return <img src={list.image} alt="" draggable={false} className="shrink-0 rounded-[4px] object-cover" style={{ width: size + 1, height: size + 1 }} />;
+  }
+  if (list.emoji) return <span className="leading-none" style={{ fontSize: size - 1 }}>{list.emoji}</span>;
+  if (list.kind === "folder") return folderIcon ?? <Folder size={size} strokeWidth={1.9} />;
+  return <List size={size} strokeWidth={1.9} />;
+}
 
 /* -------------------------------- Tick box -------------------------------- */
 

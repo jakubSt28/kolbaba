@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareTasks, dayFrom, dropPlace, droppedInto, dueLabel, inView, isOverdue, orderBetween, parseQuickAdd, sectionsOf, viewCount } from "./logic";
+import { compareTasks, dayFrom, dropPlace, droppedInto, dueLabel, inView, isOverdue, listCount, orderBetween, parseQuickAdd, sectionsOf, viewCount } from "./logic";
 import type { Task } from "./types";
 
 // A Friday afternoon.
@@ -115,6 +115,31 @@ describe("sections", () => {
       ["Today", ["today"]],
       ["Yesterday", ["yesterday"]],
     ]);
+  });
+});
+
+describe("lists as a filter", () => {
+  const WORK = "lst_work0000000000000000";
+  const HOME = "lst_home0000000000000000";
+  const tasks = [
+    task({ title: "work today", due: dayFrom(NOW, 0), listId: WORK }),
+    task({ title: "home today", due: dayFrom(NOW, 0), listId: HOME }),
+    task({ title: "loose today", due: dayFrom(NOW, 0) }),
+    task({ title: "work someday", listId: WORK }),
+  ];
+  const shown = (view: "today" | "inbox", filter: string[]) => sectionsOf(tasks, view, "manual", NOW, filter).flatMap((s) => titles(s.tasks));
+
+  it("shows every task when no list is picked, and only the picked lists' tasks when some are", () => {
+    expect(shown("today", [])).toEqual(["work today", "home today", "loose today"]);
+    expect(shown("today", [WORK])).toEqual(["work today"]);
+    expect(shown("today", [WORK, HOME])).toEqual(["work today", "home today"]);
+    expect(shown("inbox", [WORK])).toEqual(["work today", "work someday"]);
+  });
+
+  it("counts a list's open tasks in the view that's open", () => {
+    expect(listCount(tasks, WORK, "today", NOW)).toBe(1);
+    expect(listCount(tasks, WORK, "inbox", NOW)).toBe(2);
+    expect(listCount(tasks, WORK, "trash", NOW)).toBe(2);
   });
 });
 

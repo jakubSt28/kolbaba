@@ -29,7 +29,7 @@ export const FEATURE_GROUPS = [
   },
   {
     title: tk("Tasks"),
-    features: ["tasksOpen", "taskNew", "taskQuick", "taskDone", "taskDate", "taskPriority", "taskNotes", "taskDrag", "taskList", "taskRepeat", "taskImport"],
+    features: ["tasksOpen", "taskNew", "taskQuick", "taskDone", "taskDate", "taskPriority", "taskNotes", "taskDrag", "taskList", "taskFilter", "taskListIcon", "taskRepeat", "taskImport"],
   },
 ] as const;
 
@@ -126,6 +126,8 @@ export const FEATURE_LABELS: Record<Feature, string> = {
   taskNotes: tk("Writing a task's description"),
   taskDrag: tk("Moving a task by dragging"),
   taskList: tk("Making a task list"),
+  taskFilter: tk("Filtering tasks by list"),
+  taskListIcon: tk("Giving a list an icon"),
   taskRepeat: tk("Making a task repeat"),
   taskImport: tk("Importing from TickTick"),
 };

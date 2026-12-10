@@ -12,6 +12,9 @@ export const news: Dictionary = {
   "New@@news": "Novinky",
 
   // Release notes
+  "Show only some lists' tasks, and give a list your own picture": "Ukaž si úkoly jen z některých seznamů a dej seznamu vlastní obrázek",
+  "Click a list in the tasks' sidebar and Today, the next 7 days or the Inbox show only its tasks. Click more lists to see several, or click a list again to see everything. Each task shows its list's icon right after its title. In a list's menu, Change icon picks an emoji or uploads a picture of your own, such as a logo.":
+    "Klikni v úkolech na seznam v postranním panelu a Dnes, Příštích 7 dní nebo Příchozí ukážou jen jeho úkoly. Když klikneš na víc seznamů, uvidíš jich víc najednou, a dalším kliknutím na seznam se vrátíš ke všemu. U každého úkolu je hned za názvem ikona jeho seznamu. V menu seznamu přes Změnit ikonu vybereš emoji nebo nahraješ vlastní obrázek, třeba logo.",
   "Events find the address of their place": "Události si dohledají adresu svého místa",
   "Start typing a place for an event and Kolbaba suggests real places and addresses. Pick one and the event gets its full address. Anything else you write stays as you wrote it. In the event, tap the place to open it in Google Maps.":
     "Začni u události psát místo a Kolbaba ti nabídne skutečná místa a adresy. Když jedno vybereš, událost dostane celou adresu. Cokoli jiného zůstane tak, jak to napíšeš. V události pak na místo klepni a otevře se v Google Mapách.",

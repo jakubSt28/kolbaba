@@ -116,8 +116,22 @@ export const tasks: Dictionary = {
   "Its tasks go to Trash, where you can restore them for 30 days.": "Jeho úkoly půjdou do koše, odkud je 30 dní můžeš obnovit.",
   "Move to list": "Přesunout do seznamu",
   "Add a task to {list}": "Přidej úkol do seznamu {list}",
-  "Nothing in this list yet": "V seznamu zatím nic není",
-  "Add a task above, or drag one here from another list.": "Přidej úkol nahoře, nebo sem nějaký přetáhni z jiného seznamu.",
+  "Add a task to {list} for today": "Přidej úkol na dnešek do seznamu {list}",
+  "In {list}": "V seznamu {list}",
+
+  // Lists as a filter
+  "Show tasks from every list, not only {list}": "Ukázat úkoly ze všech seznamů, nejen ze seznamu {list}",
+  "Nothing here from the picked lists": "Z vybraných seznamů tu nic není",
+  "Add a task above, or pick other lists in the sidebar.": "Přidej úkol nahoře, nebo v postranním panelu vyber jiné seznamy.",
+
+  // A list's icon
+  "Change icon": "Změnit ikonu",
+  "Or type any emoji": "Nebo napiš jakýkoli emoji",
+  Use: "Použít",
+  "Upload a picture": "Nahrát obrázek",
+  "Another picture": "Jiný obrázek",
+  "Plain icon": "Bez ikony",
+  "A logo or a photo works. You cut it to a square next.": "Hodí se logo nebo fotka. Pak ji ořízneš na čtverec.",
   "That's a lot of lists. Delete some first.": "To je hodně seznamů. Nejdřív nějaké smaž.",
 
   // Repeating
@@ -149,6 +163,8 @@ export const tasks: Dictionary = {
     "Tohle není záloha z TickTicku. V TickTicku otevři Nastavení → Účet → Záloha a vygeneruj ji.",
   "The prototype can't import. Sign in to Kolbaba first.": "Prototyp importovat neumí. Nejdřív se přihlas do Kolbaby.",
   "Making a task list": "Vytvoření seznamu úkolů",
+  "Filtering tasks by list": "Filtrování úkolů podle seznamu",
+  "Giving a list an icon": "Ikona seznamu",
   "Making a task repeat": "Nastavení opakování úkolu",
   "Importing from TickTick": "Import z TickTicku",
 

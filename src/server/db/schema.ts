@@ -1455,6 +1455,8 @@ export const taskLists = pgTable(
     kind: text().$type<"list" | "folder">().notNull().default("list"),
     name: text().notNull(),
     emoji: text(),
+    /** A picture in place of the icon: a data: URL the client already cropped and compressed (96 px, a few kB). Wins over the emoji. */
+    image: text(),
     folderId: text(),
     sortOrder: doublePrecision().notNull().default(0),
     createdAt: createdAt(),

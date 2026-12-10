@@ -8,14 +8,14 @@ import { create } from "zustand";
 import { t } from "@/lib/i18n";
 import { dayFrom, dropPlace, droppedInto, dueLabel, isOverdue, parseQuickAdd, priorityLabel, sectionsOf, type TaskSection } from "@/lib/tasks/logic";
 import { canReorder, isFolded, sortOf, useTasks } from "@/lib/tasks/store";
-import { PRIORITIES, TRASH_DAYS, viewListId, type Priority, type Task, type TaskList as TaskListType, type TaskView } from "@/lib/tasks/types";
+import { PRIORITIES, TRASH_DAYS, type Priority, type Task, type TaskList as TaskListType, type TaskView } from "@/lib/tasks/types";
 import { useNow } from "@/lib/use-now";
 import { track } from "@/lib/usage";
 import { EDGE } from "@/lib/gestures";
 import { haptic } from "@/lib/haptics";
 import { cn } from "@/lib/utils";
 import { menuContentClass, menuItemClass, subTriggerClass } from "../ui";
-import { DatePicker, PriorityFlag, PriorityMenu, TaskCheck, type DueValue } from "./task-bits";
+import { DatePicker, ListIcon, PriorityFlag, PriorityMenu, TaskCheck, type DueValue } from "./task-bits";
 
 /** What a dragged task carries (a type of its own, so mail drops ignore it). */
 export const TASK_DRAG = "application/x-kolbaba-task";
@@ -37,18 +37,45 @@ export function changesTask(section: TaskSection, task: Task) {
 /** Where a dragged task may go: a new place in its own section, or a section that gives it something. */
 const acceptsDrop = (reorder: boolean, section: TaskSection, task: Task) => (reorder && section.tasks.some((x) => x.id === task.id)) || changesTask(section, task);
 
-export function viewTitle(view: TaskView, lists: TaskListType[]) {
-  const list = viewListId(view);
-  if (list) return lists.find((l) => l.id === list)?.name ?? t("Inbox@@tasks");
+export function viewTitle(view: TaskView) {
   return view === "today" ? t("Today") : view === "next7" ? t("Next 7 days") : view === "inbox" ? t("Inbox@@tasks") : view === "completed" ? t("Completed") : t("Trash");
 }
 
-/** A view's title as it's shown on top, with a list's emoji. */
+/** A view's title as it's shown on top. */
 export function useViewTitle() {
-  const view = useTasks((s) => s.view);
-  const list = useTasks((s) => s.lists.find((l) => l.id === viewListId(s.view)));
+  return viewTitle(useTasks((s) => s.view));
+}
+
+/** The lists picked as a filter, beside the title: each can be taken off, or all at once. */
+export function FilterChips({ className }: { className?: string }) {
+  const filter = useTasks((s) => s.filter);
   const lists = useTasks((s) => s.lists);
-  return list ? `${list.emoji ? `${list.emoji} ` : ""}${list.name}` : viewTitle(view, lists);
+  const { toggleFilter, clearFilter } = useTasks.getState();
+  const picked = filter.map((id) => lists.find((l) => l.id === id)).filter((l) => !!l);
+  if (!picked.length) return null;
+  return (
+    <div className={cn("no-scrollbar flex min-w-0 items-center gap-1.5 overflow-x-auto", className)}>
+      {picked.map((l) => (
+        <button
+          key={l.id}
+          onClick={() => toggleFilter(l.id)}
+          aria-label={t("Show tasks from every list, not only {list}", { list: l.name })}
+          className="group/chip flex h-7 max-w-[200px] shrink-0 items-center gap-1.5 rounded-full bg-accent-soft pr-2 pl-2.5 text-[12.5px] font-medium text-accent-text transition-colors hover:bg-accent-soft/70"
+        >
+          <span className="inline-flex shrink-0 items-center">
+            <ListIcon list={l} size={13} />
+          </span>
+          <span className="truncate">{l.name}</span>
+          <X size={13} className="shrink-0 opacity-60 group-hover/chip:opacity-100" />
+        </button>
+      ))}
+      {picked.length > 1 && (
+        <button onClick={clearFilter} className="h-7 shrink-0 rounded-full px-2 whitespace-nowrap text-[12.5px] text-ink-3 transition-colors hover:bg-hover hover:text-ink">
+          {t("Show all")}
+        </button>
+      )}
+    </div>
+  );
 }
 
 /** The sections on screen now, as they're drawn. */
@@ -56,8 +83,9 @@ export function useSections() {
   const tasks = useTasks((s) => s.tasks);
   const view = useTasks((s) => s.view);
   const sort = useTasks((s) => sortOf(s.sorts, s.view));
+  const filter = useTasks((s) => s.filter);
   const now = useNow();
-  return useMemo(() => sectionsOf(tasks, view, sort, new Date(now)), [tasks, view, sort, now]);
+  return useMemo(() => sectionsOf(tasks, view, sort, new Date(now), filter), [tasks, view, sort, now, filter]);
 }
 
 /* ---------------------------------- List ---------------------------------- */
@@ -73,13 +101,14 @@ export function TaskList({ mobile }: { mobile?: boolean }) {
   const empty = ready && !sections.some((s) => s.tasks.length);
   const scroller = useRef<HTMLDivElement>(null);
   const overdue = sections[0]?.key === "overdue" ? sections[0].tasks.length : 0;
-  const placed = useRef<TaskView | null>(null);
+  const placed = useRef<string | null>(null);
+  const filterKey = useTasks((s) => s.filter.join());
 
   // Today and the 7 days open at today, not at the top of a long pile of what's overdue: that waits above,
   // a scroll up away. Once each time the view opens, so a scroll of your own stays where you put it.
   useLayoutEffect(() => {
-    if (placed.current === view || !ready) return;
-    placed.current = view;
+    if (placed.current === `${view}|${filterKey}` || !ready) return;
+    placed.current = `${view}|${filterKey}`;
     const box = scroller.current;
     if (!box) return;
     box.scrollTop = 0;
@@ -87,7 +116,7 @@ export function TaskList({ mobile }: { mobile?: boolean }) {
     const next = box.querySelector<HTMLElement>('[data-section="overdue"] + [data-section]');
     // A bit of the last overdue task still shows on top, so it's clear there's more above.
     if (next) box.scrollTop = next.getBoundingClientRect().top - box.getBoundingClientRect().top - 28;
-  }, [view, ready, overdue]);
+  }, [view, filterKey, ready, overdue]);
 
   // While a finger holds a task, the list stays still under it: the finger moves the task, not the list.
   useEffect(() => {
@@ -102,7 +131,7 @@ export function TaskList({ mobile }: { mobile?: boolean }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {adds && <QuickAdd key={view} view={view} mobile={mobile} />}
+      {adds && <QuickAdd key={`${view}|${filterKey}`} view={view} mobile={mobile} />}
       {view === "trash" && sections.length > 0 && (
         <p className="shrink-0 px-5 pb-2 text-[12.5px] text-ink-3">{t("Tasks in Trash are deleted for good after {days} days.", { days: TRASH_DAYS })}</p>
       )}
@@ -132,15 +161,16 @@ export function TaskList({ mobile }: { mobile?: boolean }) {
 }
 
 function Empty({ view }: { view: TaskView }) {
+  const filtered = useTasks((s) => s.filter.length > 0);
   const [Icon, title, body]: [typeof Sun, string, string] =
-    view === "today"
+    filtered && view !== "trash" && view !== "completed"
+      ? [List, t("Nothing here from the picked lists"), t("Add a task above, or pick other lists in the sidebar.")]
+      : view === "today"
       ? [Sun, t("Nothing left for today"), t("Add a task above, or enjoy the day.")]
       : view === "next7"
         ? [CalendarDays, t("Nothing in the next 7 days"), t("Tasks with a day this week show up here.")]
         : view === "inbox"
           ? [Inbox, t("No tasks yet"), t("Type one above and press Enter. Words like “tomorrow” or “!high” at its end set its day and priority.")]
-          : viewListId(view)
-            ? [List, t("Nothing in this list yet"), t("Add a task above, or drag one here from another list.")]
           : view === "completed"
             ? [CircleCheckBig, t("Nothing completed yet"), t("Tasks you tick off wait here.")]
             : [Trash2, t("Trash is empty"), t("Deleted tasks wait here for {days} days.", { days: TRASH_DAYS })];
@@ -166,7 +196,8 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
   const focus = useTasks((s) => s.addFocus);
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<{ due?: DueValue; priority?: Priority }>({});
-  const listId = viewListId(view);
+  // With one list picked as the filter, a new task goes into it (so it stays in sight).
+  const listId = useTasks((s) => (s.filter.length === 1 ? s.filter[0] : null));
   const list = useTasks((s) => s.lists.find((l) => l.id === listId));
   const input = useRef<HTMLTextAreaElement>(null);
 
@@ -226,7 +257,7 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
           }
         }}
         enterKeyHint="done"
-        placeholder={list ? t("Add a task to {list}", { list: list.name }) : view === "inbox" ? t("Add a task to the Inbox") : t("Add a task for today")}
+        placeholder={list ? (view === "inbox" ? t("Add a task to {list}", { list: list.name }) : t("Add a task to {list} for today", { list: list.name })) : view === "inbox" ? t("Add a task to the Inbox") : t("Add a task for today")}
         aria-label={t("New task")}
         data-quick-add
         className={cn("block min-w-0 flex-1 resize-none overflow-hidden bg-transparent text-[14px] leading-5 text-ink outline-none placeholder:text-ink-3", mobile ? "py-3" : "py-2.5")}
@@ -521,6 +552,22 @@ function dragByTouch(id: string, row: HTMLElement, pointer: number, startY: numb
   aim();
 }
 
+/**
+ * The list a task is in, right after its title: its emoji or picture, which says it at a glance; a
+ * list with the plain icon adds its name (on a phone, where it's narrow, only the icon).
+ */
+function ListBadge({ list, short, muted }: { list: TaskListType; short?: boolean; muted?: boolean }) {
+  const own = !!(list.emoji || list.image);
+  return (
+    <span title={list.name} aria-label={t("In {list}", { list: list.name })} className={cn("flex max-w-[140px] shrink-0 items-center gap-1 text-[12px] text-ink-3", muted && "opacity-60")}>
+      <span className="inline-flex shrink-0 items-center">
+        <ListIcon list={list} size={13} />
+      </span>
+      {!own && !short && <span className="truncate">{list.name}</span>}
+    </span>
+  );
+}
+
 function TaskRow({ task, mobile, line, onDragOver }: { task: Task; mobile?: boolean; line: boolean; onDragOver: (e: DragEvent<HTMLDivElement>) => void }) {
   const now = new Date(useNow());
   const view = useTasks((s) => s.view);
@@ -539,8 +586,8 @@ function TaskRow({ task, mobile, line, onDragOver }: { task: Task; mobile?: bool
   /** Where the caret goes in the title being rewritten here, or null when it isn't. */
   const [editing, setEditing] = useState<number | null>(null);
   const draggable = !mobile && !trashed && editing === null;
-  // Where it lives, when the view gathers tasks from every list (as TickTick shows "Inbox" there).
-  const list = useTasks((s) => (s.lists.length && !viewListId(s.view) && s.view !== "inbox" ? (task.listId ? (s.lists.find((l) => l.id === task.listId) ?? null) : "inbox") : null));
+  // The list it's in, marked right after its title; not when the filter shows that list alone (they'd all say the same).
+  const list = useTasks((s) => (task.listId && !(s.filter.length === 1 && s.filter[0] === task.listId) ? (s.lists.find((l) => l.id === task.listId) ?? null) : null));
 
   const row = (
     <div
@@ -589,18 +636,23 @@ function TaskRow({ task, mobile, line, onDragOver }: { task: Task; mobile?: bool
         {editing !== null ? (
           <TitleInput task={task} caret={editing} onDone={() => setEditing(null)} />
         ) : (
-          <span className={cn("min-w-0 flex-1 truncate text-[14px]", done || trashed ? "text-ink-3" : "text-ink", done && "line-through decoration-ink-3/60", !task.title && "text-ink-3 italic")}>
-            <span
-              // On the computer a click on the words rewrites them right here; the task opens alongside as with any click.
-              onClick={editable ? (e) => setEditing(caretAt(e)) : undefined}
-              className={cn(editable && "cursor-text")}
-            >
-              {task.title || t("(No title)")}
+          <>
+            <span className={cn("min-w-0 truncate text-[14px]", !list && "flex-1", done || trashed ? "text-ink-3" : "text-ink", done && "line-through decoration-ink-3/60", !task.title && "text-ink-3 italic")}>
+              <span
+                // On the computer a click on the words rewrites them right here; the task opens alongside as with any click.
+                onClick={editable ? (e) => setEditing(caretAt(e)) : undefined}
+                className={cn(editable && "cursor-text")}
+              >
+                {task.title || t("(No title)")}
+              </span>
             </span>
-          </span>
-        )}
-        {list && !mobile && (
-          <span className="max-w-[140px] shrink-0 truncate text-[12px] text-ink-3">{list === "inbox" ? t("Inbox@@tasks") : `${list.emoji ? `${list.emoji} ` : ""}${list.name}`}</span>
+            {list && (
+              <>
+                <ListBadge list={list} short={mobile} muted={done || trashed} />
+                <span className="flex-1" />
+              </>
+            )}
+          </>
         )}
         {task.notes && <AlignLeft size={13} aria-label={t("Has a description")} className="shrink-0 text-ink-3" />}
         {task.repeat && task.due && !done && <Repeat size={12} aria-label={t("Repeats")} className="shrink-0 text-ink-3" />}
@@ -920,20 +972,23 @@ export function ListChoices({
   const lists = useTasks((s) => s.lists);
   const ordered = [...lists].sort((a, b) => a.order - b.order);
   const top = ordered.filter((l) => !l.folderId);
-  const row = (l: { id: string | null; name: string; emoji: string | null }, indent = false) => (
+  const row = (l: { id: string | null; name: string; emoji: string | null; image: string | null; kind: TaskListType["kind"] }, indent = false) => (
     <Item key={l.id ?? "inbox"} className={cn(menuItemClass, indent && "pl-6")} onSelect={() => onPick(l.id)}>
-      <span className="inline-flex w-4 justify-center">{l.id === null ? <Inbox size={14} /> : l.emoji ? <span className="text-[13px] leading-none">{l.emoji}</span> : <List size={14} />}</span>
+      <span className="inline-flex w-4 justify-center">{l.id === null ? <Inbox size={14} /> : <ListIcon list={l} size={14} />}</span>
       <span className="min-w-0 flex-1 truncate">{l.name}</span>
       {current === l.id && <Check size={14} />}
     </Item>
   );
   return (
     <>
-      {row({ id: null, name: t("Inbox@@tasks"), emoji: null })}
+      {row({ id: null, name: t("Inbox@@tasks"), emoji: null, image: null, kind: "list" })}
       {top.map((l) =>
         l.kind === "folder" ? (
           <div key={l.id}>
-            <div className="px-2.5 pt-1.5 pb-0.5 text-[11px] font-medium text-ink-3">{`${l.emoji ? `${l.emoji} ` : ""}${l.name}`}</div>
+            <div className="flex items-center gap-1.5 px-2.5 pt-1.5 pb-0.5 text-[11px] font-medium text-ink-3">
+              {(l.emoji || l.image) && <ListIcon list={l} size={11} />}
+              {l.name}
+            </div>
             {ordered.filter((x) => x.folderId === l.id).map((x) => row(x, true))}
           </div>
         ) : (

@@ -1,6 +1,6 @@
 import { addDays, dayKey, parseDay, startOfDay } from "../calendar/dates";
 import { intlLocale, t } from "../i18n";
-import { viewListId, type Priority, type Task, type TaskSort, type TaskView } from "./types";
+import type { Priority, Task, TaskSort, TaskView } from "./types";
 
 /**
  * What the task lists are made of, apart from the screen: which tasks a view holds, the sections
@@ -28,22 +28,27 @@ export function isOverdue(task: Pick<Task, "due" | "time" | "completedAt">, now:
   return away < 0 || (away === 0 && !!task.time && task.time < clockOf(now));
 }
 
-/** A list's own view (the Inbox or one of the user's): the tasks in it, done or not. */
-const inList = (task: Task, view: TaskView) => (view === "inbox" ? task.listId === null : task.listId === viewListId(view));
-const isList = (view: TaskView) => view === "inbox" || viewListId(view) !== null;
-
-/** The open tasks a view lists; "completed" and "trash" list theirs. Today and the 7 days take them from every list. */
+/** The open tasks a view lists, from every list; "completed" and "trash" list theirs. The Inbox has every open task. */
 export function inView(task: Task, view: TaskView, now: Date) {
   if (view === "trash") return task.deletedAt !== null;
   if (view === "completed") return isDone(task);
   if (!isOpen(task)) return false;
-  if (isList(view)) return inList(task, view);
+  if (view === "inbox") return true;
   if (!task.due) return false;
   return daysAway(task.due, now) <= (view === "today" ? 0 : 6);
 }
 
+/** The lists picked as a filter let a task through: any of them holds it, or none is picked. */
+export const passesFilter = (task: Task, filter: string[]) => !filter.length || (task.listId !== null && filter.includes(task.listId));
+
 /** The number next to a view in the sidebar: what's still to do there. */
 export const viewCount = (tasks: Task[], view: TaskView, now: Date) => tasks.filter((x) => inView(x, view, now)).length;
+
+/** The number next to a list: its open tasks in the view that's open (in Completed and Trash, all of them). */
+export function listCount(tasks: Task[], listId: string, view: TaskView, now: Date) {
+  const within = view === "completed" || view === "trash" ? "inbox" : view;
+  return tasks.filter((x) => x.listId === listId && inView(x, within, now)).length;
+}
 
 /** "🌱Garden" → 🌱 and Garden: a list's emoji is drawn in place of its icon. */
 export function splitEmoji(text: string): { emoji: string | null; name: string } {
@@ -168,9 +173,10 @@ export function priorityLabel(p: Priority) {
 /**
  * A view's tasks in their sections, the way TickTick lays them out: Today has what's late, today
  * and what was ticked off today; the next 7 days one section a day; the Inbox everything, in
- * sections by date or priority as it's sorted.
+ * sections by date or priority as it's sorted. With lists picked as a filter, only their tasks.
  */
-export function sectionsOf(tasks: Task[], view: TaskView, sort: TaskSort, now: Date): TaskSection[] {
+export function sectionsOf(all: Task[], view: TaskView, sort: TaskSort, now: Date, filter: string[] = []): TaskSection[] {
+  const tasks = filter.length ? all.filter((x) => passesFilter(x, filter)) : all;
   const cmp = compareTasks(sort);
   const today = dayFrom(now, 0);
   const sections: TaskSection[] = [];
@@ -226,10 +232,10 @@ export function sectionsOf(tasks: Task[], view: TaskView, sort: TaskSort, now: D
     add({ key: "all", title: null, tasks: open });
   }
 
-  // What was ticked off goes last: in Today and the 7 days what was done today of theirs, in a list all of its own.
+  // What was ticked off goes last: in Today and the 7 days what was done today of theirs, in the Inbox all of it.
   const done = tasks
     .filter(isDone)
-    .filter((x) => (isList(view) ? inList(x, view) : dayKey(new Date(x.completedAt!)) === today && !!x.due && daysAway(x.due, now) <= (view === "today" ? 0 : 6)))
+    .filter((x) => (view === "inbox" ? true : dayKey(new Date(x.completedAt!)) === today && !!x.due && daysAway(x.due, now) <= (view === "today" ? 0 : 6)))
     .sort((a, b) => b.completedAt! - a.completedAt!);
   if (done.length) sections.push({ key: "done", title: t("Completed"), tasks: done, done: true });
   return sections;
