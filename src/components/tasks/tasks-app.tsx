@@ -233,7 +233,7 @@ export function MobileTasks() {
         <TaskSelectionTop count={checked.length} />
       ) : (
         <div className="flex shrink-0 items-center gap-2 px-3 pt-[max(14px,env(safe-area-inset-top))] pb-2">
-          <button aria-label={t("Lists")} onClick={() => setDrawerOpen(true)} className="glass press flex size-10 shrink-0 items-center justify-center rounded-full text-ink">
+          <button aria-label={t("Views and categories")} onClick={() => setDrawerOpen(true)} className="glass press flex size-10 shrink-0 items-center justify-center rounded-full text-ink">
             <Menu size={19} />
           </button>
           <span className="flex-1" />

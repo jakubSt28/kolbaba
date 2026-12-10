@@ -10,7 +10,8 @@ import { countLiveTasks, listTaskLists, MAX_TASKS } from "./tasks";
 
 /**
  * Moving over from TickTick: its backup (Settings → Account → Backup) is one CSV of every task,
- * done or not, with its folder and list. Lists and folders are made here by name, and ids come
+ * done or not, with its list. Lists are made here by name (TickTick's folders are left out: Kolbaba's
+ * categories are one level), and ids come
  * from the user and TickTick's own, so importing the same backup twice adds nothing.
  */
 
@@ -151,26 +152,24 @@ export async function importTickTick(userId: string, csv: string, userZone: stri
   const get = (row: string[], name: string) => (col(name) >= 0 ? (row[col(name)] ?? "") : "");
   const rows = table.slice(at + 1).filter((r) => r.length >= head.length - 2 && (get(r, "Title").trim() || get(r, "Content").trim()));
 
-  /* Folders and lists, by name; what's not here yet is made, in the order the backup has them. */
-  const have = await listTaskLists(userId);
+  /* Lists (our categories), by name; what's not here yet is made, in the order the backup has them. */
+  const have = (await listTaskLists(userId)).filter((l) => l.kind === "list");
   let order = have.reduce((m, l) => Math.max(m, l.order), 0);
-  const byName = new Map(have.map((l) => [`${l.kind}\n${l.folderId ?? ""}\n${l.emoji ?? ""}${l.name}`, l.id]));
+  const byName = new Map(have.map((l) => [`${l.emoji ?? ""}${l.name}`, l.id]));
   const made: (typeof schema.taskLists.$inferInsert)[] = [];
-  const find = (kind: "list" | "folder", full: string, folderId: string | null) => {
-    const key = `${kind}\n${folderId ?? ""}\n${full}`;
-    const known = byName.get(key) ?? byName.get(`${kind}\n${folderId ?? ""}\n${splitEmoji(full).emoji ?? ""}${splitEmoji(full).name}`);
+  const find = (full: string) => {
+    const known = byName.get(full) ?? byName.get(`${splitEmoji(full).emoji ?? ""}${splitEmoji(full).name}`);
     if (known) return known;
-    const id = stableId("lst", userId, kind, folderId ?? "", full);
+    const id = stableId("lst", userId, "list", "", full);
     const { emoji, name } = splitEmoji(full);
-    made.push({ id, userId, kind, name: name.slice(0, 80) || full.slice(0, 80), emoji, folderId, sortOrder: (order += 1024) });
-    byName.set(key, id);
+    made.push({ id, userId, kind: "list", name: name.slice(0, 80) || full.slice(0, 80), emoji, folderId: null, sortOrder: (order += 1024) });
+    byName.set(full, id);
     return id;
   };
   const listOf = (row: string[]) => {
     const list = get(row, "List Name").trim();
-    const folder = get(row, "Folder Name").trim();
-    if (!list || (list === "Inbox" && !folder)) return null;
-    return find("list", list, folder ? find("folder", folder, null) : null);
+    if (!list || list === "Inbox") return null;
+    return find(list);
   };
 
   const tasks = rows.map((row, i) => {

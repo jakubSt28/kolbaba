@@ -1,21 +1,20 @@
 "use client";
 
-import { ArrowDown, ArrowUp, CalendarRange, ChevronRight, CircleCheckBig, Ellipsis, Folder, FolderInput, FolderMinus, FolderOpen, FolderPlus, Inbox, List, ListPlus, Pencil, Plus, Smile, Trash2, Upload, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarRange, Check, CircleCheckBig, Ellipsis, Inbox, Pencil, Plus, Smile, Tag, Trash2, type LucideIcon } from "lucide-react";
 import { motion } from "motion/react";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { t } from "@/lib/i18n";
 import { dayFrom, listCount, viewCount } from "@/lib/tasks/logic";
-import { siblingsOf, useTasks } from "@/lib/tasks/store";
+import { categoriesOf, useTasks } from "@/lib/tasks/store";
 import type { TaskList, TaskPatch, TaskView } from "@/lib/tasks/types";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { confirmAction } from "../confirm";
-import { menuContentClass, menuItemClass, spring, subTriggerClass, Tooltip } from "../ui";
+import { menuContentClass, menuItemClass, spring, Tooltip } from "../ui";
 import { openListIcon } from "./list-icon-picker";
 import { ListIcon } from "./task-bits";
 import { isTaskDrag, useTaskDrag, viewTitle } from "./task-list";
-import { openTickTickImport } from "./ticktick-import";
 
 /** Today's date in a little calendar page, as TickTick draws Today. */
 function TodayIcon({ day }: { day: number }) {
@@ -38,28 +37,30 @@ function dropPatch(view: TaskView): TaskPatch | null {
   return null;
 }
 
-/** A list or folder being named: a new one (no id yet) or one being renamed. */
-type Naming = { id?: string; kind: TaskList["kind"]; folderId: string | null } | null;
+/** A category being named: a new one (no id) or one being renamed. */
+type Naming = { id?: string } | null;
 
 /**
- * The sidebar while the tasks are open: a new task, Today, the next 7 days and the Inbox, the lists
- * and their folders, then what's done and Trash. The lists filter the view that's open: a click
- * picks one (or takes it off again), and picked ones show only their tasks.
+ * The sidebar while the tasks are open: a new task, Today, the next 7 days and the Inbox, the
+ * categories, then what's done and Trash. Categories are a filter over the view that's open: a click
+ * picks one (it's marked with a tick, the others fade) or takes it off again; several can be picked.
  */
 export function TasksSidebar({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
   const tasks = useTasks((s) => s.tasks);
   const lists = useTasks((s) => s.lists);
   const view = useTasks((s) => s.view);
   const filter = useTasks((s) => s.filter);
-  const { setView, focusAdd, toggleFilter } = useTasks.getState();
+  const { setView, focusAdd, toggleFilter, clearFilter } = useTasks.getState();
   const now = new Date(useNow());
   const [naming, setNaming] = useState<Naming>(null);
+  const categories = categoriesOf(lists);
+  const filtering = filter.length > 0;
 
   const go = (v: TaskView) => {
     setView(v);
     onNavigate?.();
   };
-  const row = (v: TaskView, opts: { icon?: ReactNode; label?: string; indent?: boolean; trailing?: ReactNode } = {}) => {
+  const row = (v: TaskView) => {
     const Icon = ICONS[v];
     return (
       <ViewRow
@@ -68,55 +69,38 @@ export function TasksSidebar({ collapsed, onNavigate }: { collapsed?: boolean; o
         dot={v === "today"}
         collapsed={collapsed}
         active={view === v}
-        label={opts.label ?? viewTitle(v)}
+        label={viewTitle(v)}
         count={v === "completed" || v === "trash" ? undefined : viewCount(tasks, v, now)}
-        icon={opts.icon ?? (v === "today" ? <TodayIcon day={now.getDate()} /> : Icon && <Icon size={15} strokeWidth={1.9} />)}
-        indent={opts.indent}
-        trailing={opts.trailing}
+        icon={v === "today" ? <TodayIcon day={now.getDate()} /> : Icon && <Icon size={15} strokeWidth={1.9} />}
         onClick={() => go(v)}
       />
     );
   };
-  const listRow = (list: TaskList, indent = false) =>
+  const categoryRow = (list: TaskList) =>
     naming?.id === list.id ? (
-      <NameInput key={list.id} kind={list.kind} initial={`${list.emoji ? `${list.emoji} ` : ""}${list.name}`} indent={indent} onDone={(name) => {
-        setNaming(null);
-        if (name) useTasks.getState().renameList(list.id, name);
-      }} />
-    ) : (
-      <ViewRow
+      <NameInput
         key={list.id}
-        drop={{ listId: list.id }}
+        initial={`${list.emoji ? `${list.emoji} ` : ""}${list.name}`}
+        onDone={(name) => {
+          setNaming(null);
+          if (name) useTasks.getState().renameList(list.id, name);
+        }}
+      />
+    ) : (
+      <CategoryRow
+        key={list.id}
+        list={list}
         collapsed={collapsed}
-        active={false}
         picked={filter.includes(list.id)}
-        label={list.name}
+        faded={filtering && !filter.includes(list.id)}
         count={listCount(tasks, list.id, view, now)}
-        icon={<ListIcon list={list} />}
-        indent={indent}
-        trailing={!collapsed && <ListMenu list={list} onRename={() => setNaming({ id: list.id, kind: "list", folderId: list.folderId })} />}
+        onRename={() => setNaming({ id: list.id })}
         onClick={() => {
           toggleFilter(list.id);
           onNavigate?.();
         }}
       />
     );
-  const newHere = (folderId: string | null, indent = false) =>
-    naming && !naming.id && naming.folderId === folderId && (naming.kind === "list" || folderId === null) ? (
-      <NameInput key="new" kind={naming.kind} initial="" indent={indent} onDone={(name) => {
-        const { kind } = naming;
-        setNaming(null);
-        if (!name) return;
-        const made = useTasks.getState().addList(kind, name, folderId);
-        // A new list shows on its own, ready for its first task.
-        if (kind === "list") {
-          useTasks.getState().toggleFilter(made.id, true);
-          if (useTasks.getState().view === "completed" || useTasks.getState().view === "trash") setView("inbox");
-        }
-      }} />
-    ) : null;
-
-  const top = siblingsOf(lists, null);
 
   return (
     <>
@@ -146,67 +130,54 @@ export function TasksSidebar({ collapsed, onNavigate }: { collapsed?: boolean; o
 
         {collapsed ? (
           <>
-            {lists.length > 0 && <div className="my-1.5 h-px w-6 bg-line" />}
-            {lists.filter((l) => l.kind === "list").sort((a, b) => a.order - b.order).map((l) => listRow(l))}
+            {categories.length > 0 && <div className="my-1.5 h-px w-6 bg-line" />}
+            {categories.map(categoryRow)}
           </>
         ) : (
           <>
-            <div className="mt-3 flex items-center px-2 pt-1 pb-1 text-[11px] font-medium tracking-[0.01em] text-ink-3">
-              <span className="flex-1">{t("Lists")}</span>
-              <DropdownMenu.Root modal={false}>
-                <Tooltip label={t("New list")} side="right">
-                  <DropdownMenu.Trigger aria-label={t("New list")} className="-my-1 flex size-6 items-center justify-center rounded-md text-ink-3 outline-none transition-colors hover:bg-hover hover:text-ink data-[state=open]:bg-hover">
-                    <Plus size={14} />
-                  </DropdownMenu.Trigger>
-                </Tooltip>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className={menuContentClass}>
-                    <DropdownMenu.Item className={menuItemClass} onSelect={() => setNaming({ kind: "list", folderId: null })}>
-                      <ListPlus size={14} /> {t("New list")}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item className={menuItemClass} onSelect={() => setNaming({ kind: "folder", folderId: null })}>
-                      <FolderPlus size={14} /> {t("New folder")}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Separator className="my-1 h-px bg-line" />
-                    <DropdownMenu.Item className={menuItemClass} onSelect={() => openTickTickImport()}>
-                      <Upload size={14} /> {t("Import from TickTick")}
-                    </DropdownMenu.Item>
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
+            <div className="mt-3 flex h-7 items-center gap-1 px-2 text-[11px] font-medium tracking-[0.01em] text-ink-3">
+              <span className="flex-1">{filtering ? t("Showing only") : t("Filter by category")}</span>
+              {filtering && (
+                <button onClick={clearFilter} className="-my-1 h-6 rounded-md px-1.5 text-[11.5px] font-medium text-accent-text transition-colors hover:bg-hover">
+                  {t("Show all")}
+                </button>
+              )}
+              <Tooltip label={t("New category")} side="right">
+                <button
+                  onClick={() => setNaming({})}
+                  aria-label={t("New category")}
+                  className="-my-1 flex size-6 items-center justify-center rounded-md text-ink-3 outline-none transition-colors hover:bg-hover hover:text-ink"
+                >
+                  <Plus size={14} />
+                </button>
+              </Tooltip>
             </div>
-            {!lists.length && !naming && (
+            {!categories.length && !naming && (
               <button
-                onClick={() => setNaming({ kind: "list", folderId: null })}
+                onClick={() => setNaming({})}
                 className="flex h-[34px] items-center gap-2.5 rounded-[10px] px-1.5 text-left text-[13.5px] text-ink-3 transition-colors hover:bg-hover hover:text-ink-2"
               >
                 <span className="inline-flex size-[22px] items-center justify-center">
-                  <ListPlus size={15} />
+                  <Plus size={15} />
                 </span>
-                {t("New list")}
+                {t("New category")}
               </button>
             )}
-            {top.map((item) =>
-              item.kind === "folder" ? (
-                <FolderGroup
-                  key={item.id}
-                  folder={item}
-                  naming={naming?.id === item.id}
-                  onRename={() => setNaming({ id: item.id, kind: "folder", folderId: null })}
-                  onRenamed={(name) => {
-                    setNaming(null);
-                    if (name) useTasks.getState().renameList(item.id, name);
-                  }}
-                  onNewList={() => setNaming({ kind: "list", folderId: item.id })}
-                >
-                  {siblingsOf(lists, item.id).map((l) => listRow(l, true))}
-                  {newHere(item.id, true)}
-                </FolderGroup>
-              ) : (
-                listRow(item)
-              ),
+            {categories.map(categoryRow)}
+            {naming && !naming.id && (
+              <NameInput
+                key="new"
+                initial=""
+                onDone={(name) => {
+                  setNaming(null);
+                  if (!name) return;
+                  const made = useTasks.getState().addList(name);
+                  // A new category shows on its own, ready for its first task.
+                  toggleFilter(made.id, true);
+                  if (useTasks.getState().view === "completed" || useTasks.getState().view === "trash") setView("inbox");
+                }}
+              />
             )}
-            {newHere(null)}
           </>
         )}
 
@@ -218,61 +189,95 @@ export function TasksSidebar({ collapsed, onNavigate }: { collapsed?: boolean; o
   );
 }
 
-/* --------------------------------- Folders --------------------------------- */
+/* -------------------------------- Categories -------------------------------- */
 
-function FolderGroup({
-  folder,
-  naming,
+/**
+ * A category as a filter: picked, it's tinted with a tick at its end; while others are picked and
+ * it isn't, it fades. A task dragged onto it goes into it.
+ */
+function CategoryRow({
+  list,
+  picked,
+  faded,
+  count,
+  collapsed,
+  onClick,
   onRename,
-  onRenamed,
-  onNewList,
-  children,
 }: {
-  folder: TaskList;
-  naming: boolean;
+  list: TaskList;
+  picked: boolean;
+  faded: boolean;
+  count: number;
+  collapsed?: boolean;
+  onClick: () => void;
   onRename: () => void;
-  onRenamed: (name: string | null) => void;
-  onNewList: () => void;
-  children: ReactNode;
 }) {
-  const key = `folder:${folder.id}`;
-  const open = useTasks((s) => !s.folded[key]);
-  const setFolded = useTasks((s) => s.setFolded);
-  return (
-    <>
-      {naming ? (
-        <NameInput kind="folder" initial={`${folder.emoji ? `${folder.emoji} ` : ""}${folder.name}`} onDone={onRenamed} />
-      ) : (
-        <div className="group/row relative">
-          <button
-            onClick={() => setFolded(key, open)}
-            aria-expanded={open}
-            className="relative flex h-[34px] w-full items-center gap-2.5 rounded-[10px] px-1.5 text-left text-[13.5px] text-ink-2 transition-colors hover:bg-hover pointer-coarse:h-10"
-          >
-            <span className="inline-flex size-[22px] shrink-0 items-center justify-center">
-              <ListIcon list={folder} folderIcon={open ? <FolderOpen size={15} strokeWidth={1.9} /> : <Folder size={15} strokeWidth={1.9} />} />
-            </span>
-            <span className="flex-1 truncate">{folder.name}</span>
-            <ChevronRight size={14} className={cn("shrink-0 text-ink-3 transition-transform group-hover/row:opacity-0", open && "rotate-90")} />
-          </button>
-          <ListMenu list={folder} onRename={onRename} onNewList={onNewList} />
-        </div>
-      )}
-      {open && children}
-    </>
+  const [over, setOver] = useState(false);
+  const accepts = (e: DragEvent) => isTaskDrag(e) && !!useTaskDrag.getState().id;
+  const button = (
+    <div
+      className="group/row relative"
+      onDragEnter={(e) => accepts(e) && setOver(true)}
+      onDragOver={(e) => {
+        if (!accepts(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+      }}
+      onDrop={(e) => {
+        setOver(false);
+        if (!accepts(e)) return;
+        e.preventDefault();
+        const id = useTaskDrag.getState().id!;
+        useTaskDrag.setState({ id: null, over: null });
+        useTasks.getState().update(id, { listId: list.id });
+      }}
+    >
+      {over && <div className="pointer-events-none absolute inset-0 rounded-[10px] bg-accent-soft shadow-[inset_0_0_0_1.5px_var(--accent)]" />}
+      <button
+        onClick={onClick}
+        aria-pressed={picked}
+        aria-label={collapsed ? list.name : undefined}
+        className={cn(
+          "relative flex h-[34px] w-full items-center gap-2.5 rounded-[10px] px-1.5 text-left text-[13.5px] transition-[background-color,color,opacity] pointer-coarse:h-10 pointer-coarse:pr-9",
+          picked ? "bg-accent-soft font-medium text-accent-text hover:bg-accent-soft" : "text-ink-2 hover:bg-hover",
+          faded && "opacity-55 hover:opacity-100",
+          collapsed && "w-9 justify-center px-0",
+        )}
+      >
+        <span className="inline-flex size-[22px] shrink-0 items-center justify-center">
+          <ListIcon list={list} />
+        </span>
+        {!collapsed && <span className="flex-1 truncate">{list.name}</span>}
+        {!collapsed &&
+          (picked ? (
+            <Check size={15} strokeWidth={2.4} className="shrink-0 group-hover/row:opacity-0 pointer-coarse:group-hover/row:opacity-100" />
+          ) : (
+            !!count && <span className="text-[12px] text-ink-3 tabular-nums group-hover/row:opacity-0 pointer-coarse:group-hover/row:opacity-100">{count}</span>
+          ))}
+      </button>
+      {!collapsed && <CategoryMenu list={list} onRename={onRename} />}
+    </div>
+  );
+  return collapsed ? (
+    <Tooltip label={list.name} side="right">
+      {button}
+    </Tooltip>
+  ) : (
+    button
   );
 }
 
 /* ---------------------------------- Menus ---------------------------------- */
 
-/** A list's or folder's ⋯: rename, move, put into a folder, delete. */
-function ListMenu({ list, onRename, onNewList }: { list: TaskList; onRename: () => void; onNewList?: () => void }) {
+/** A category's ⋯: rename, icon, move, delete. */
+function CategoryMenu({ list, onRename }: { list: TaskList; onRename: () => void }) {
   const lists = useTasks((s) => s.lists);
-  const { stepList, moveListTo, deleteList } = useTasks.getState();
-  const siblings = siblingsOf(lists, list.folderId);
+  const { stepList, deleteList } = useTasks.getState();
+  const siblings = categoriesOf(lists);
   const at = siblings.findIndex((l) => l.id === list.id);
-  const folders = lists.filter((l) => l.kind === "folder");
-  const folder = list.kind === "folder";
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger
@@ -290,52 +295,25 @@ function ListMenu({ list, onRename, onNewList }: { list: TaskList; onRename: () 
           <DropdownMenu.Item className={menuItemClass} onSelect={() => openListIcon(list.id)}>
             <Smile size={14} /> {t("Change icon")}
           </DropdownMenu.Item>
-          {folder && onNewList && (
-            <DropdownMenu.Item className={menuItemClass} onSelect={onNewList}>
-              <ListPlus size={14} /> {t("New list in this folder")}
-            </DropdownMenu.Item>
-          )}
           <DropdownMenu.Item className={menuItemClass} disabled={at <= 0} onSelect={() => stepList(list.id, -1)}>
             <ArrowUp size={14} /> {t("Move up")}
           </DropdownMenu.Item>
           <DropdownMenu.Item className={menuItemClass} disabled={at < 0 || at >= siblings.length - 1} onSelect={() => stepList(list.id, 1)}>
             <ArrowDown size={14} /> {t("Move down")}
           </DropdownMenu.Item>
-          {!folder && (folders.length > 0 || list.folderId) && (
-            <DropdownMenu.Sub>
-              <DropdownMenu.SubTrigger className={subTriggerClass}>
-                <FolderInput size={14} /> <span className="flex-1">{t("Move to folder")}</span>
-                <ChevronRight size={14} />
-              </DropdownMenu.SubTrigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.SubContent sideOffset={4} collisionPadding={8} className={cn(menuContentClass, "w-[200px]")}>
-                  {folders.map((f) => (
-                    <DropdownMenu.Item key={f.id} className={menuItemClass} disabled={f.id === list.folderId} onSelect={() => moveListTo(list.id, f.id)}>
-                      <ListIcon list={f} size={14} /> <span className="truncate">{f.name}</span>
-                    </DropdownMenu.Item>
-                  ))}
-                  {list.folderId && (
-                    <DropdownMenu.Item className={menuItemClass} onSelect={() => moveListTo(list.id, null)}>
-                      <FolderMinus size={14} /> {t("Out of the folder")}
-                    </DropdownMenu.Item>
-                  )}
-                </DropdownMenu.SubContent>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Sub>
-          )}
           <DropdownMenu.Separator className="my-1 h-px bg-line" />
           <DropdownMenu.Item
             className={menuItemClass}
             onSelect={() =>
               confirmAction({
-                title: folder ? t("Take apart {name}?", { name: list.name }) : t("Delete {name}?", { name: list.name }),
-                message: folder ? t("Its lists stay, outside the folder.") : t("Its tasks go to Trash, where you can restore them for 30 days."),
-                confirmLabel: folder ? t("Take apart") : t("Delete"),
+                title: t("Delete {name}?", { name: list.name }),
+                message: t("Its tasks go to Trash, where you can restore them for 30 days."),
+                confirmLabel: t("Delete"),
                 onConfirm: () => deleteList(list.id),
               })
             }
           >
-            {folder ? <FolderMinus size={14} /> : <Trash2 size={14} />} {folder ? t("Take the folder apart") : t("Delete list")}
+            <Trash2 size={14} /> {t("Delete category")}
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
@@ -343,8 +321,8 @@ function ListMenu({ list, onRename, onNewList }: { list: TaskList; onRename: () 
   );
 }
 
-/** Naming a list or folder in its place in the sidebar. An emoji at the start becomes its icon. */
-function NameInput({ kind, initial, indent, onDone }: { kind: TaskList["kind"]; initial: string; indent?: boolean; onDone: (name: string | null) => void }) {
+/** Naming a category in its place in the sidebar. An emoji at the start becomes its icon. */
+function NameInput({ initial, onDone }: { initial: string; onDone: (name: string | null) => void }) {
   const [value, setValue] = useState(initial);
   const done = useRef(false);
   const ref = useRef<HTMLInputElement>(null);
@@ -358,8 +336,10 @@ function NameInput({ kind, initial, indent, onDone }: { kind: TaskList["kind"]; 
     onDone(name?.trim() ? name.trim() : null);
   };
   return (
-    <div className={cn("flex h-[34px] shrink-0 items-center gap-2.5 rounded-[10px] bg-solid px-1.5 shadow-[inset_0_0_0_1.5px_var(--accent)]", indent && "ml-4")}>
-      <span className="inline-flex size-[22px] shrink-0 items-center justify-center text-ink-3">{kind === "folder" ? <Folder size={15} /> : <List size={15} />}</span>
+    <div className="flex h-[34px] shrink-0 items-center gap-2.5 rounded-[10px] bg-solid px-1.5 shadow-[inset_0_0_0_1.5px_var(--accent)]">
+      <span className="inline-flex size-[22px] shrink-0 items-center justify-center text-ink-3">
+        <Tag size={15} />
+      </span>
       <input
         ref={ref}
         value={value}
@@ -370,7 +350,7 @@ function NameInput({ kind, initial, indent, onDone }: { kind: TaskList["kind"]; 
         }}
         onBlur={() => finish(value)}
         maxLength={90}
-        placeholder={kind === "folder" ? t("Folder name") : t("List name")}
+        placeholder={t("Category name")}
         className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] text-ink outline-none placeholder:text-ink-3"
       />
     </div>
@@ -379,7 +359,7 @@ function NameInput({ kind, initial, indent, onDone }: { kind: TaskList["kind"]; 
 
 /* ----------------------------------- Rows ----------------------------------- */
 
-/** A view or a list in the sidebar; a task dragged onto it takes on `drop`. A list picked as the filter is `picked`. */
+/** A view in the sidebar; a task dragged onto it takes on `drop`. */
 function ViewRow({
   drop: dropTo,
   dot,
@@ -387,10 +367,7 @@ function ViewRow({
   label,
   count,
   active,
-  picked,
   collapsed,
-  indent,
-  trailing,
   onClick,
 }: {
   drop: TaskPatch | null;
@@ -400,10 +377,7 @@ function ViewRow({
   label: string;
   count?: number;
   active: boolean;
-  picked?: boolean;
   collapsed?: boolean;
-  indent?: boolean;
-  trailing?: ReactNode;
   onClick: () => void;
 }) {
   const [over, setOver] = useState(false);
@@ -434,25 +408,21 @@ function ViewRow({
     >
       {over && <div className="pointer-events-none absolute inset-0 rounded-[10px] bg-accent-soft shadow-[inset_0_0_0_1.5px_var(--accent)]" />}
       {active && <motion.div layoutId="sidebar-active" transition={spring} className="absolute inset-0 rounded-[10px] bg-selected shadow-[inset_0_0_0_0.5px_var(--line)]" />}
-      {picked && <div className="pointer-events-none absolute inset-0 rounded-[10px] bg-accent-soft" />}
       <button
         onClick={onClick}
         aria-current={active ? "page" : undefined}
-        aria-pressed={picked === undefined ? undefined : picked}
         aria-label={collapsed ? label : undefined}
         className={cn(
           "relative flex h-[34px] w-full items-center gap-2.5 rounded-[10px] px-1.5 text-left text-[13.5px] transition-colors hover:bg-hover pointer-coarse:h-10",
-          active ? "font-medium text-ink" : picked ? "font-medium text-accent-text" : "text-ink-2",
-          indent && !collapsed && "pl-5",
+          active ? "font-medium text-ink" : "text-ink-2",
           collapsed && "w-9 justify-center px-0",
         )}
       >
         <span className="inline-flex size-[22px] shrink-0 items-center justify-center">{icon}</span>
         {!collapsed && <span className="flex-1 truncate">{label}</span>}
-        {!collapsed && !!count && <span className={cn("text-[12px] text-ink-3 tabular-nums", trailing && "group-hover/row:opacity-0 pointer-coarse:opacity-0")}>{count}</span>}
+        {!collapsed && !!count && <span className="text-[12px] text-ink-3 tabular-nums">{count}</span>}
         {collapsed && !!count && dot && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-accent" />}
       </button>
-      {trailing}
     </div>
   );
   return collapsed ? (

@@ -111,7 +111,7 @@ export function registerTaskTools(server: McpServer, ctx: ToolContext, kit: Tool
     "list_task_lists",
     {
       title: "List task lists",
-      description: `List the user's task lists in ${BRAND.name}, with the folders that group them and how many open tasks each has. Tasks in no list are in the Inbox. Use a list's name or id as the \`list\` argument of other task tools.`,
+      description: `List the user's task lists in ${BRAND.name}, and how many open tasks each has. Tasks in no list are in the Inbox. Use a list's name or id as the \`list\` argument of other task tools.`,
       inputSchema: { intent },
       annotations: READ,
     },
@@ -131,7 +131,6 @@ export function registerTaskTools(server: McpServer, ctx: ToolContext, kit: Tool
               list_id: l.id,
               name: l.name,
               ...(l.emoji ? { emoji: l.emoji } : {}),
-              ...(l.folderId ? { folder: a.lists.find((f) => f.id === l.folderId)?.name } : {}),
               open_tasks: count(l.id),
             })),
         ],

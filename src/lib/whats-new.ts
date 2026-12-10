@@ -69,9 +69,9 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     id: "2026-12-10-task-list-filter",
     date: "2026-12-10",
     icon: "tasks",
-    title: tk("Show only some lists' tasks, and give a list your own picture"),
+    title: tk("Filter tasks by category, and give a category your own picture"),
     body: tk(
-      "Click a list in the tasks' sidebar and Today, the next 7 days or the Inbox show only its tasks. Click more lists to see several, or click a list again to see everything. Each task shows its list's icon right after its title. In a list's menu, Change icon picks an emoji or uploads a picture of your own, such as a logo.",
+      "Lists of tasks are now categories, all on one level. Click one in the sidebar and Today, the next 7 days or the Inbox show only its tasks; click more to see several, or Show all to see everything again. Each task shows its category's icon at the end of its row. In a category's menu, Change icon picks an emoji or uploads a picture of your own, such as a logo.",
     ),
     action: "tasks",
   },

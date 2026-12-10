@@ -112,19 +112,16 @@ describe("tasks", () => {
 describe("lists", () => {
   const list = (over: Partial<Parameters<typeof createTaskList>[1]> = {}) => ListBody.parse({ id: newListId(), kind: "list", name: "Errands", emoji: null, order: 0, ...over });
 
-  it("hold tasks, sit in folders, and are the user's own", async () => {
-    const folder = await createTaskList(me, list({ kind: "folder", name: "Someday", emoji: "🌙" }));
-    const garden = await createTaskList(me, list({ name: "Garden", folderId: folder.id }));
-    expect(garden.folderId).toBe(folder.id);
+  it("hold tasks, are one level (no folders), and are the user's own", async () => {
+    const garden = await createTaskList(me, list({ name: "Garden", emoji: "🌱" }));
+    expect(garden).toMatchObject({ kind: "list", folderId: null });
     const task = await createTask(me, input({ listId: garden.id }));
     expect(task.listId).toBe(garden.id);
-    expect((await listTasks(me)).lists.map((l) => l.name)).toEqual(["Someday", "Garden"]);
-    // A folder holds no tasks, and nobody else's list takes any.
-    await expect(createTask(me, input({ listId: folder.id }))).rejects.toMatchObject({ status: 404 });
+    expect((await listTasks(me)).lists.map((l) => l.name)).toEqual(["Garden"]);
+    // Folders aren't made any more, and nobody else's list takes any task.
+    expect(ListBody.safeParse({ id: newListId(), kind: "folder", name: "Someday", emoji: null, order: 0 }).success).toBe(false);
     await expect(createTask(other, input({ listId: garden.id }))).rejects.toMatchObject({ status: 404 });
     await expect(updateTaskList(other, garden.id, { name: "Mine" })).rejects.toMatchObject({ status: 404 });
-    // Folders don't go into folders.
-    await expect(updateTaskList(me, folder.id, { folderId: folder.id })).rejects.toMatchObject({ status: 400 });
   });
 
   it("take a small picture of the user's own as their icon, and only that", async () => {
@@ -140,14 +137,11 @@ describe("lists", () => {
     expect((await updateTaskList(me, made.id, ListPatchBody.parse({ image: null }))).image).toBeNull();
   });
 
-  it("deleted, send their open tasks to Trash; a folder taken apart keeps its lists", async () => {
-    const folder = await createTaskList(me, list({ kind: "folder", name: "Someday" }));
-    const garden = await createTaskList(me, list({ name: "Garden", folderId: folder.id }));
+  it("deleted, send their open tasks to Trash", async () => {
+    const garden = await createTaskList(me, list({ name: "Garden" }));
     const open = await createTask(me, input({ title: "Open", listId: garden.id }));
     const done = await createTask(me, input({ title: "Done", listId: garden.id }));
     await updateTask(me, done.id, { completed: true });
-    await deleteTaskList(me, folder.id);
-    expect((await listTasks(me)).lists).toEqual([expect.objectContaining({ id: garden.id, folderId: null })]);
     await deleteTaskList(me, garden.id);
     const { tasks, lists } = await listTasks(me);
     expect(lists).toEqual([]);

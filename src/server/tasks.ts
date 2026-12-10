@@ -214,30 +214,21 @@ const listFields = {
     .max(MAX_LIST_IMAGE, { error: tk("That picture is too big") })
     .regex(LIST_IMAGE, { error: tk("Use a PNG, JPEG or WebP picture") })
     .nullable(),
-  folderId: z.string().regex(LIST_ID).nullable(),
   order: z.number().finite(),
 };
 
-export const ListBody = z.object({ id: z.string().regex(LIST_ID), kind: z.enum(["list", "folder"]), ...listFields, image: listFields.image.default(null), folderId: listFields.folderId.default(null) });
+/** A category (a list of tasks). Categories are one level: folders, which older versions made, aren't made any more. */
+export const ListBody = z.object({ id: z.string().regex(LIST_ID), kind: z.literal("list").default("list"), ...listFields, image: listFields.image.default(null) });
 export const ListPatchBody = z.object(listFields).partial();
 
 const mineList = (userId: string, id: string) => and(eq(schema.taskLists.userId, userId), eq(schema.taskLists.id, id));
 
-/** A folder a list can go into: the user's own folder. Folders don't go into folders. */
-async function assertFolder(userId: string, folderId: string | null | undefined) {
-  if (!folderId) return;
-  const [row] = await db().select({ kind: schema.taskLists.kind }).from(schema.taskLists).where(mineList(userId, folderId));
-  if (row?.kind !== "folder") throw new HttpError(404, "Not found", "not_found");
-}
-
 export async function createTaskList(userId: string, input: z.output<typeof ListBody>): Promise<TaskList> {
   const [{ n }] = await db().select({ n: count() }).from(schema.taskLists).where(eq(schema.taskLists.userId, userId));
   if (n >= MAX_LISTS) throw new HttpError(400, "That's a lot of lists. Delete some first.", "too_many");
-  const folderId = input.kind === "folder" ? null : input.folderId;
-  await assertFolder(userId, folderId);
   const [row] = await db()
     .insert(schema.taskLists)
-    .values({ id: input.id, userId, kind: input.kind, name: input.name, emoji: input.emoji || null, image: input.image, folderId, sortOrder: input.order })
+    .values({ id: input.id, userId, kind: "list", name: input.name, emoji: input.emoji || null, image: input.image, folderId: null, sortOrder: input.order })
     .onConflictDoNothing()
     .returning();
   if (row) return toList(row);
@@ -249,15 +240,12 @@ export async function createTaskList(userId: string, input: z.output<typeof List
 export async function updateTaskList(userId: string, id: string, patch: z.output<typeof ListPatchBody>): Promise<TaskList> {
   const [have] = await db().select().from(schema.taskLists).where(mineList(userId, id));
   if (!have) throw new HttpError(404, "Not found", "not_found");
-  if (patch.folderId !== undefined && have.kind === "folder" && patch.folderId) throw new HttpError(400, "Invalid request", "bad_request");
-  await assertFolder(userId, patch.folderId);
   const [row] = await db()
     .update(schema.taskLists)
     .set({
       ...(patch.name !== undefined ? { name: patch.name } : {}),
       ...(patch.emoji !== undefined ? { emoji: patch.emoji || null } : {}),
       ...(patch.image !== undefined ? { image: patch.image } : {}),
-      ...(patch.folderId !== undefined ? { folderId: patch.folderId } : {}),
       ...(patch.order !== undefined ? { sortOrder: patch.order } : {}),
     })
     .where(mineList(userId, id))

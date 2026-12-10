@@ -1,14 +1,14 @@
 "use client";
 
-import { AlignLeft, ArchiveRestore, CalendarDays, Check, ChevronDown, ChevronRight, CircleCheckBig, GripVertical, Inbox, List, Plus, Repeat, Sun, Sunrise, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
+import { AlignLeft, ArchiveRestore, CalendarDays, Check, ChevronDown, ChevronRight, CircleCheckBig, CircleSlash, GripVertical, Inbox, Plus, Repeat, Sun, Sunrise, Tag, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
 import { animate, motion, useMotionValue, useMotionValueEvent, useTransform } from "motion/react";
 import { ContextMenu } from "radix-ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { create } from "zustand";
 import { t } from "@/lib/i18n";
 import { dayFrom, dropPlace, droppedInto, dueLabel, isOverdue, parseQuickAdd, priorityLabel, sectionsOf, type TaskSection } from "@/lib/tasks/logic";
-import { canReorder, isFolded, sortOf, useTasks } from "@/lib/tasks/store";
-import { PRIORITIES, TRASH_DAYS, type Priority, type Task, type TaskList as TaskListType, type TaskView } from "@/lib/tasks/types";
+import { canReorder, categoriesOf, isFolded, sortOf, useTasks } from "@/lib/tasks/store";
+import { PRIORITIES, TRASH_DAYS, type Priority, type Task, type TaskView } from "@/lib/tasks/types";
 import { useNow } from "@/lib/use-now";
 import { track } from "@/lib/usage";
 import { EDGE } from "@/lib/gestures";
@@ -59,7 +59,7 @@ export function FilterChips({ className }: { className?: string }) {
         <button
           key={l.id}
           onClick={() => toggleFilter(l.id)}
-          aria-label={t("Show tasks from every list, not only {list}", { list: l.name })}
+          aria-label={t("Show tasks from every category, not only {list}", { list: l.name })}
           className="group/chip flex h-7 max-w-[200px] shrink-0 items-center gap-1.5 rounded-full bg-accent-soft pr-2 pl-2.5 text-[12.5px] font-medium text-accent-text transition-colors hover:bg-accent-soft/70"
         >
           <span className="inline-flex shrink-0 items-center">
@@ -164,7 +164,7 @@ function Empty({ view }: { view: TaskView }) {
   const filtered = useTasks((s) => s.filter.length > 0);
   const [Icon, title, body]: [typeof Sun, string, string] =
     filtered && view !== "trash" && view !== "completed"
-      ? [List, t("Nothing here from the picked lists"), t("Add a task above, or pick other lists in the sidebar.")]
+      ? [Tag, t("Nothing here from the picked categories"), t("Add a task above, or pick other categories in the sidebar.")]
       : view === "today"
       ? [Sun, t("Nothing left for today"), t("Add a task above, or enjoy the day.")]
       : view === "next7"
@@ -552,22 +552,6 @@ function dragByTouch(id: string, row: HTMLElement, pointer: number, startY: numb
   aim();
 }
 
-/**
- * The list a task is in, right after its title: its emoji or picture, which says it at a glance; a
- * list with the plain icon adds its name (on a phone, where it's narrow, only the icon).
- */
-function ListBadge({ list, short, muted }: { list: TaskListType; short?: boolean; muted?: boolean }) {
-  const own = !!(list.emoji || list.image);
-  return (
-    <span title={list.name} aria-label={t("In {list}", { list: list.name })} className={cn("flex max-w-[140px] shrink-0 items-center gap-1 text-[12px] text-ink-3", muted && "opacity-60")}>
-      <span className="inline-flex shrink-0 items-center">
-        <ListIcon list={list} size={13} />
-      </span>
-      {!own && !short && <span className="truncate">{list.name}</span>}
-    </span>
-  );
-}
-
 function TaskRow({ task, mobile, line, onDragOver }: { task: Task; mobile?: boolean; line: boolean; onDragOver: (e: DragEvent<HTMLDivElement>) => void }) {
   const now = new Date(useNow());
   const view = useTasks((s) => s.view);
@@ -586,8 +570,10 @@ function TaskRow({ task, mobile, line, onDragOver }: { task: Task; mobile?: bool
   /** Where the caret goes in the title being rewritten here, or null when it isn't. */
   const [editing, setEditing] = useState<number | null>(null);
   const draggable = !mobile && !trashed && editing === null;
-  // The list it's in, marked right after its title; not when the filter shows that list alone (they'd all say the same).
-  const list = useTasks((s) => (task.listId && !(s.filter.length === 1 && s.filter[0] === task.listId) ? (s.lists.find((l) => l.id === task.listId) ?? null) : null));
+  // Its category, in a column at the row's end (so the marks line up, whatever the title's length). Not while
+  // the filter shows one category alone: they'd all say the same. Rows without one keep the column empty.
+  const marks = useTasks((s) => s.lists.length > 0 && s.filter.length !== 1);
+  const list = useTasks((s) => (task.listId ? (s.lists.find((l) => l.id === task.listId) ?? null) : null));
 
   const row = (
     <div
@@ -636,23 +622,15 @@ function TaskRow({ task, mobile, line, onDragOver }: { task: Task; mobile?: bool
         {editing !== null ? (
           <TitleInput task={task} caret={editing} onDone={() => setEditing(null)} />
         ) : (
-          <>
-            <span className={cn("min-w-0 truncate text-[14px]", !list && "flex-1", done || trashed ? "text-ink-3" : "text-ink", done && "line-through decoration-ink-3/60", !task.title && "text-ink-3 italic")}>
-              <span
-                // On the computer a click on the words rewrites them right here; the task opens alongside as with any click.
-                onClick={editable ? (e) => setEditing(caretAt(e)) : undefined}
-                className={cn(editable && "cursor-text")}
-              >
-                {task.title || t("(No title)")}
-              </span>
+          <span className={cn("min-w-0 flex-1 truncate text-[14px]", done || trashed ? "text-ink-3" : "text-ink", done && "line-through decoration-ink-3/60", !task.title && "text-ink-3 italic")}>
+            <span
+              // On the computer a click on the words rewrites them right here; the task opens alongside as with any click.
+              onClick={editable ? (e) => setEditing(caretAt(e)) : undefined}
+              className={cn(editable && "cursor-text")}
+            >
+              {task.title || t("(No title)")}
             </span>
-            {list && (
-              <>
-                <ListBadge list={list} short={mobile} muted={done || trashed} />
-                <span className="flex-1" />
-              </>
-            )}
-          </>
+          </span>
         )}
         {task.notes && <AlignLeft size={13} aria-label={t("Has a description")} className="shrink-0 text-ink-3" />}
         {task.repeat && task.due && !done && <Repeat size={12} aria-label={t("Repeats")} className="shrink-0 text-ink-3" />}
@@ -681,6 +659,11 @@ function TaskRow({ task, mobile, line, onDragOver }: { task: Task; mobile?: bool
               </DatePicker>
             </span>
           ))}
+        {marks && (
+          <span title={list?.name} aria-label={list ? t("In {list}", { list: list.name }) : undefined} className={cn("flex w-4 shrink-0 justify-center", label && "ml-1", (done || trashed) && "opacity-50")}>
+            {list && <ListIcon list={list} size={14} />}
+          </span>
+        )}
       </div>
     </div>
   );
@@ -934,7 +917,7 @@ function TaskContextMenu({ task, children }: { task: Task; children: ReactNode }
               {lists.some((l) => l.kind === "list") && (
                 <ContextMenu.Sub>
                   <ContextMenu.SubTrigger className={subTriggerClass}>
-                    <List size={14} /> <span className="flex-1">{t("Move to list")}</span>
+                    <Tag size={14} /> <span className="flex-1">{t("Move to category")}</span>
                     <ChevronRight size={14} />
                   </ContextMenu.SubTrigger>
                   <ContextMenu.Portal>
@@ -958,7 +941,7 @@ function TaskContextMenu({ task, children }: { task: Task; children: ReactNode }
   );
 }
 
-/** The Inbox and every list, folders' lists under their folder: where a task can go. */
+/** No category, and every category: where a task can go. */
 export function ListChoices({
   current,
   onPick,
@@ -969,32 +952,18 @@ export function ListChoices({
   /** The menu's own item (a right-click menu's or a dropdown's). */
   Item: React.ComponentType<{ className?: string; onSelect?: () => void; children?: ReactNode }>;
 }) {
-  const lists = useTasks((s) => s.lists);
-  const ordered = [...lists].sort((a, b) => a.order - b.order);
-  const top = ordered.filter((l) => !l.folderId);
-  const row = (l: { id: string | null; name: string; emoji: string | null; image: string | null; kind: TaskListType["kind"] }, indent = false) => (
-    <Item key={l.id ?? "inbox"} className={cn(menuItemClass, indent && "pl-6")} onSelect={() => onPick(l.id)}>
-      <span className="inline-flex w-4 justify-center">{l.id === null ? <Inbox size={14} /> : <ListIcon list={l} size={14} />}</span>
+  const categories = useTasks((s) => categoriesOf(s.lists));
+  const row = (l: { id: string | null; name: string; emoji: string | null; image: string | null }) => (
+    <Item key={l.id ?? "none"} className={menuItemClass} onSelect={() => onPick(l.id)}>
+      <span className="inline-flex w-4 justify-center">{l.id === null ? <CircleSlash size={14} /> : <ListIcon list={l} size={14} />}</span>
       <span className="min-w-0 flex-1 truncate">{l.name}</span>
       {current === l.id && <Check size={14} />}
     </Item>
   );
   return (
     <>
-      {row({ id: null, name: t("Inbox@@tasks"), emoji: null, image: null, kind: "list" })}
-      {top.map((l) =>
-        l.kind === "folder" ? (
-          <div key={l.id}>
-            <div className="flex items-center gap-1.5 px-2.5 pt-1.5 pb-0.5 text-[11px] font-medium text-ink-3">
-              {(l.emoji || l.image) && <ListIcon list={l} size={11} />}
-              {l.name}
-            </div>
-            {ordered.filter((x) => x.folderId === l.id).map((x) => row(x, true))}
-          </div>
-        ) : (
-          row(l)
-        ),
-      )}
+      {categories.map((l) => row(l))}
+      {row({ id: null, name: t("No category"), emoji: null, image: null })}
     </>
   );
 }

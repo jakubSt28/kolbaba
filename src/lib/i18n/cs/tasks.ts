@@ -8,7 +8,7 @@ export const tasks: Dictionary = {
   "Mail: {n} unread": { one: "Pošta: {n} nepřečtený", few: "Pošta: {n} nepřečtené", other: "Pošta: {n} nepřečtených" },
   "Calendar: {n} events left today": { one: "Kalendář: dnes ještě {n} událost", few: "Kalendář: dnes ještě {n} události", other: "Kalendář: dnes ještě {n} událostí" },
   "Tasks: {n} for today": { one: "Úkoly: {n} na dnešek", few: "Úkoly: {n} na dnešek", other: "Úkoly: {n} na dnešek" },
-  Lists: "Seznamy",
+  "Views and categories": "Pohledy a kategorie",
 
   // Views and sections
   "Next 7 days": "Příštích 7 dní",
@@ -36,7 +36,6 @@ export const tasks: Dictionary = {
     few: "{n} úkoly přesunuty do koše",
     other: "{n} úkolů přesunuto do koše",
   },
-  List: "Seznam",
   "Not done": "Nehotové",
   "Has a description": "Má popis",
   "Change the date: {date}": "Změnit datum: {date}",
@@ -101,28 +100,24 @@ export const tasks: Dictionary = {
   "Writing a task's description": "Psaní popisu úkolu",
   "Moving a task by dragging": "Přesunutí úkolu tažením",
 
-  // Lists and folders
-  "New list": "Nový seznam",
-  "New list in this folder": "Nový seznam v této složce",
-  "List name": "Název seznamu",
+  // Categories
+  "Filter by category": "Filtr podle kategorie",
+  "Showing only": "Jen vybrané",
+  "New category": "Nová kategorie",
+  "Category name": "Název kategorie",
+  Category: "Kategorie",
+  "No category": "Bez kategorie",
   "Move up": "Posunout nahoru",
   "Move down": "Posunout dolů",
-  "Out of the folder": "Ven ze složky",
-  "Take apart {name}?": "Rozpustit složku {name}?",
-  "Its lists stay, outside the folder.": "Její seznamy zůstanou, jen mimo složku.",
-  "Take apart": "Rozpustit",
-  "Take the folder apart": "Rozpustit složku",
-  "Delete list": "Smazat seznam",
-  "Its tasks go to Trash, where you can restore them for 30 days.": "Jeho úkoly půjdou do koše, odkud je 30 dní můžeš obnovit.",
-  "Move to list": "Přesunout do seznamu",
-  "Add a task to {list}": "Přidej úkol do seznamu {list}",
-  "Add a task to {list} for today": "Přidej úkol na dnešek do seznamu {list}",
-  "In {list}": "V seznamu {list}",
-
-  // Lists as a filter
-  "Show tasks from every list, not only {list}": "Ukázat úkoly ze všech seznamů, nejen ze seznamu {list}",
-  "Nothing here from the picked lists": "Z vybraných seznamů tu nic není",
-  "Add a task above, or pick other lists in the sidebar.": "Přidej úkol nahoře, nebo v postranním panelu vyber jiné seznamy.",
+  "Delete category": "Smazat kategorii",
+  "Its tasks go to Trash, where you can restore them for 30 days.": "Její úkoly půjdou do koše, odkud je 30 dní můžeš obnovit.",
+  "Move to category": "Přesunout do kategorie",
+  "Add a task to {list}": "Přidej úkol do kategorie {list}",
+  "Add a task to {list} for today": "Přidej úkol na dnešek do kategorie {list}",
+  "In {list}": "Kategorie {list}",
+  "Show tasks from every category, not only {list}": "Ukázat úkoly ze všech kategorií, nejen z kategorie {list}",
+  "Nothing here from the picked categories": "Z vybraných kategorií tu nic není",
+  "Add a task above, or pick other categories in the sidebar.": "Přidej úkol nahoře, nebo v postranním panelu vyber jiné kategorie.",
 
   // A list's icon
   "Change icon": "Změnit ikonu",

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArchiveRestore, CalendarDays, Check, Flag, List, Sun, Sunrise, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, CalendarDays, Check, Flag, Sun, Sunrise, Tag, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -65,7 +65,7 @@ export function TaskSelectionBar({ ids }: { ids: string[] }) {
       : [
           { label: t("Date"), icon: CalendarDays, run: () => setSheet("date") },
           { label: t("Priority"), icon: Flag, run: () => setSheet("priority") },
-          ...(hasLists ? [{ label: t("List"), icon: List, run: () => setSheet("list") }] : []),
+          ...(hasLists ? [{ label: t("Category"), icon: Tag, run: () => setSheet("list") }] : []),
           allDone
             ? { label: t("Not done"), icon: Undo2, run: () => finish(() => completeMany(ids, false)) }
             : { label: t("Done"), icon: Check, run: () => finish(() => completeMany(ids, true)) },
@@ -101,7 +101,7 @@ export function TaskSelectionBar({ ids }: { ids: string[] }) {
           ))}
         </motion.div>
       </div>
-      <Sheet open={sheet !== null} title={sheet === "date" ? t("Date") : sheet === "priority" ? t("Priority") : t("Move to list")} onClose={() => setSheet(null)}>
+      <Sheet open={sheet !== null} title={sheet === "date" ? t("Date") : sheet === "priority" ? t("Priority") : t("Move to category")} onClose={() => setSheet(null)}>
         {sheet === "date" &&
           days.map((d) => (
             <SheetRow key={d.label} onClick={() => each({ due: d.due, ...(d.due ? {} : { time: null, repeat: null }) })}>

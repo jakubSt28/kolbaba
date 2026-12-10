@@ -20,13 +20,13 @@ interface TasksState {
   /** Loaded (the prototype is from the start). */
   ready: boolean;
   tasks: Task[];
-  /** Lists and folders, in their order. */
+  /** The categories (lists of tasks), in their order. */
   lists: TaskList[];
   /** Older completed tasks wait on the server. */
   moreCompleted: boolean;
   loadingMore: boolean;
   view: TaskView;
-  /** Lists picked in the sidebar: the view shows only their tasks. Empty: every task. */
+  /** Categories picked in the sidebar: the view shows only their tasks. Empty: every task. */
   filter: string[];
   /** The task open in the details. */
   selectedId: string | null;
@@ -64,16 +64,14 @@ interface TasksState {
   setSort: (view: TaskView, sort: TaskSort) => void;
   setFolded: (key: string, folded: boolean) => void;
   focusAdd: () => void;
-  /** A new list or folder at the end ("🏡 Garden": the emoji goes in place of its icon). */
-  addList: (kind: TaskList["kind"], name: string, folderId?: string | null) => TaskList;
+  /** A new category at the end ("🏡 Garden": the emoji goes in place of its icon). */
+  addList: (name: string) => TaskList;
   renameList: (id: string, name: string) => void;
   /** An emoji or a picture of the user's own in place of the list's icon; both null: the plain icon. */
   setListIcon: (id: string, icon: { emoji: string | null; image: string | null }) => void;
-  /** Into a folder (or out of one, with null), at its end. */
-  moveListTo: (id: string, folderId: string | null) => void;
-  /** One place up or down among the lists and folders beside it. */
+  /** One place up or down among the categories. */
   stepList: (id: string, delta: -1 | 1) => void;
-  /** A list's open tasks go to Trash; a folder's lists stay, outside it. */
+  /** A category's open tasks go to Trash. */
   deleteList: (id: string) => void;
   /** A TickTick backup: what came over, or an error's message. */
   importTickTick: (csv: string) => Promise<{ tasks: number; lists: number; skipped: number } | string>;
@@ -112,8 +110,8 @@ export const canReorder = (sorts: Partial<Record<TaskView, TaskSort>>, view: Tas
 export const isFolded = (folded: Record<string, boolean>, view: TaskView, section: TaskSection) =>
   folded[`${view}:${section.key}`] ?? (!!section.done && view === "inbox");
 
-/** The lists and folders at the top of the sidebar, or inside one folder, in their order. */
-export const siblingsOf = (lists: TaskList[], folderId: string | null) => lists.filter((l) => l.folderId === folderId).sort((a, b) => a.order - b.order);
+/** The categories in their order (folders, which older versions had, are left out: categories are one level). */
+export const categoriesOf = (lists: TaskList[]) => lists.filter((l) => l.kind === "list").sort((a, b) => a.order - b.order);
 
 const toast = (message: string, undo?: () => void) => useMail.getState().pushToast({ message, undo });
 
@@ -383,10 +381,9 @@ export const useTasks = create<TasksState>()((set, get) => {
     },
     focusAdd: () => set((s) => ({ addFocus: s.addFocus + 1 })),
 
-    addList: (kind, full, folderId = null) => {
+    addList: (full) => {
       const { emoji, name } = splitEmoji(full);
-      const siblings = siblingsOf(get().lists, kind === "folder" ? null : folderId);
-      const list: TaskList = { id: newListId(), kind, name, emoji, image: null, folderId: kind === "folder" ? null : folderId, order: (siblings.at(-1)?.order ?? 0) + 1024 };
+      const list: TaskList = { id: newListId(), kind: "list", name, emoji, image: null, folderId: null, order: (categoriesOf(get().lists).at(-1)?.order ?? 0) + 1024 };
       edits++;
       set((s) => ({ lists: [...s.lists, list] }));
       track("taskList");
@@ -406,16 +403,10 @@ export const useTasks = create<TasksState>()((set, get) => {
       track("taskListIcon");
       sendList(id, () => api.patch(`/api/tasks/lists/${id}`, { emoji, image }));
     },
-    moveListTo: (id, folderId) => {
-      const order = (siblingsOf(get().lists, folderId).at(-1)?.order ?? 0) + 1024;
-      edits++;
-      set((s) => ({ lists: s.lists.map((l) => (l.id === id ? { ...l, folderId, order } : l)) }));
-      sendList(id, () => api.patch(`/api/tasks/lists/${id}`, { folderId, order }));
-    },
     stepList: (id, delta) => {
       const list = get().lists.find((l) => l.id === id);
       if (!list) return;
-      const siblings = siblingsOf(get().lists, list.folderId);
+      const siblings = categoriesOf(get().lists);
       const at = siblings.findIndex((l) => l.id === id);
       const other = siblings[at + delta];
       if (!other) return;
@@ -431,11 +422,8 @@ export const useTasks = create<TasksState>()((set, get) => {
       edits++;
       const now = Date.now();
       set((s) => ({
-        lists: s.lists.filter((l) => l.id !== id).map((l) => (l.folderId === id ? { ...l, folderId: null } : l)),
-        tasks:
-          list.kind === "list"
-            ? s.tasks.map((x) => (x.listId !== id ? x : x.completedAt === null ? { ...x, listId: null, deletedAt: x.deletedAt ?? now } : { ...x, listId: null }))
-            : s.tasks,
+        lists: s.lists.filter((l) => l.id !== id),
+        tasks: s.tasks.map((x) => (x.listId !== id ? x : x.completedAt === null ? { ...x, listId: null, deletedAt: x.deletedAt ?? now } : { ...x, listId: null })),
         filter: s.filter.filter((x) => x !== id),
       }));
       writeJson(FILTER_KEY, get().filter);

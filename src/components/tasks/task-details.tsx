@@ -4,7 +4,7 @@ import { TaskItem, TaskList as TaskListExtension } from "@tiptap/extension-list"
 import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { ArchiveRestore, CalendarDays, ChevronDown, ChevronLeft, Ellipsis, Inbox, MousePointerClick, Repeat, Trash2 } from "lucide-react";
+import { ArchiveRestore, CalendarDays, ChevronDown, ChevronLeft, CircleSlash, Ellipsis, MousePointerClick, Repeat, Trash2 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { intlLocale, t } from "@/lib/i18n";
@@ -284,14 +284,14 @@ function Notes({ task, readOnly, focusRef }: { task: Task; readOnly: boolean; fo
 function ListPicker({ task, disabled }: { task: Task; disabled: boolean }) {
   const list = useTasks((s) => s.lists.find((l) => l.id === task.listId));
   const hasLists = useTasks((s) => s.lists.some((l) => l.kind === "list"));
-  const label = list ? list.name : t("Inbox@@tasks");
+  const label = list ? list.name : t("No category");
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger
         disabled={disabled || !hasLists}
         className="flex h-8 min-w-0 items-center gap-1.5 rounded-[8px] px-2 text-[12.5px] text-ink-2 outline-none transition-colors hover:bg-hover data-[state=open]:bg-hover disabled:hover:bg-transparent"
       >
-        {list ? <ListIcon list={list} size={14} /> : <Inbox size={14} />}
+        {list ? <ListIcon list={list} size={14} /> : <CircleSlash size={14} />}
         <span className="truncate">{label}</span>
         {hasLists && !disabled && <ChevronDown size={13} className="shrink-0 text-ink-3" />}
       </DropdownMenu.Trigger>

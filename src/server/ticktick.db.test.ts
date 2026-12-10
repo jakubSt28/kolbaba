@@ -43,7 +43,7 @@ describe("TickTick's backup", () => {
     expect(contentToHtml("", false)).toBe("");
   });
 
-  it("comes over with its folders, lists, days, times, priorities and repeats, once", async () => {
+  it("comes over with its lists (folders left out), days, times, priorities and repeats, once", async () => {
     const csv = backup([
       { "List Name": "Inbox", Title: "Call the plumber", Priority: "5", "Due Date": "2026-11-12T23:00:00+0000", "Start Date": "2026-11-12T23:00:00+0000", "Is All Day": "true", Timezone: "Europe/Prague", "Created Time": "2026-11-01T08:00:00+0000" },
       { "List Name": "✅Errands", Title: "Dentist", Priority: "3", "Due Date": "2026-11-14T08:30:00+0000", "Is All Day": "false", Timezone: "Europe/Prague", Content: "Ask about\nThursday", "Created Time": "2026-11-02T08:00:00+0000" },
@@ -53,10 +53,9 @@ describe("TickTick's backup", () => {
     ]);
     expect(await importTickTick(me, csv, "Europe/Prague")).toEqual({ tasks: 5, lists: 3, skipped: 0 });
     const { tasks, lists } = await listTasks(me);
-    expect(lists.map((l) => [l.kind, l.emoji, l.name, l.folderId ? lists.find((f) => f.id === l.folderId)?.name : null])).toEqual([
+    expect(lists.map((l) => [l.kind, l.emoji, l.name, l.folderId])).toEqual([
       ["list", "✅", "Errands", null],
-      ["folder", "🌙", "Someday", null],
-      ["list", "🏡", "Garden", "Someday"],
+      ["list", "🏡", "Garden", null],
       ["list", "🔁", "Routines", null],
     ]);
     const find = (title: string) => tasks.find((x) => x.title === title)!;
@@ -67,7 +66,7 @@ describe("TickTick's backup", () => {
     expect(find("Packing").notes).toContain('data-checked="true"');
     // The same backup again: nothing new.
     expect(await importTickTick(me, csv, "Europe/Prague")).toEqual({ tasks: 0, lists: 0, skipped: 5 });
-    expect((await listTasks(me)).lists).toHaveLength(4);
+    expect((await listTasks(me)).lists).toHaveLength(3);
   });
 
   it("says so when the file isn't one", async () => {

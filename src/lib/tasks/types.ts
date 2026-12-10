@@ -32,7 +32,11 @@ export interface Task {
   repeat: string | null;
 }
 
-/** A list of tasks in the sidebar, or a folder that holds lists (one level, as in TickTick). */
+/**
+ * A category of tasks ("list" in the code and the API), picked in the sidebar to filter the view.
+ * Categories are one level; `kind: "folder"` and `folderId` are left from when lists could sit in
+ * folders, and are always "list" and null now.
+ */
 export interface TaskList {
   id: string;
   kind: "list" | "folder";

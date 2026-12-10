@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronLeft, ChevronRight, Circle, Clock, Flag, Folder, List, Moon, Repeat, Sun, Sunrise, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Circle, Clock, Flag, Moon, Repeat, Sun, Sunrise, Tag, X } from "lucide-react";
 import { DropdownMenu, Popover } from "radix-ui";
 import { useState, type ReactNode } from "react";
 import { addMonths, dayKey, formatMonth, monthGrid, parseDay, sameDay, startOfMonth, weekdayShort } from "@/lib/calendar/dates";
@@ -14,15 +14,26 @@ import { menuContentClass, menuItemClass, Tooltip } from "../ui";
 
 /* -------------------------------- List icon ------------------------------- */
 
-/** A list's own picture, its emoji, or the list (folder) icon; `size` is the icon's box in px. */
-export function ListIcon({ list, size = 15, folderIcon }: { list: Pick<TaskList, "emoji" | "image" | "kind">; size?: number; folderIcon?: ReactNode }) {
+/**
+ * A category's own picture, its emoji, or else its first letter in a small tile, so it can still be
+ * told apart from the others next to a task. `size` is the icon's box in px.
+ */
+export function ListIcon({ list, size = 15 }: { list: Pick<TaskList, "emoji" | "image" | "name">; size?: number }) {
   if (list.image) {
     // eslint-disable-next-line @next/next/no-img-element -- a data: URL of a few kB, nothing for next/image to do
     return <img src={list.image} alt="" draggable={false} className="shrink-0 rounded-[4px] object-cover" style={{ width: size + 1, height: size + 1 }} />;
   }
   if (list.emoji) return <span className="leading-none" style={{ fontSize: size - 1 }}>{list.emoji}</span>;
-  if (list.kind === "folder") return folderIcon ?? <Folder size={size} strokeWidth={1.9} />;
-  return <List size={size} strokeWidth={1.9} />;
+  const letter = [...list.name.trim()][0]?.toLocaleUpperCase() ?? "";
+  return (
+    <span
+      aria-hidden
+      className="inline-flex shrink-0 items-center justify-center rounded-[4px] bg-ink/[0.09] leading-none font-semibold text-ink-2"
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.62) }}
+    >
+      {letter || <Tag size={size - 5} strokeWidth={2.2} />}
+    </span>
+  );
 }
 
 /* -------------------------------- Tick box -------------------------------- */

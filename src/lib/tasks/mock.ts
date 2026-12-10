@@ -1,19 +1,18 @@
 import { dayFrom } from "./logic";
 import type { Priority, Task, TaskList } from "./types";
 
-/** The prototype's lists: two on their own and a folder with two inside. */
+/** The prototype's categories. */
 export function buildMockLists(): TaskList[] {
-  const list = (n: number, name: string, emoji: string | null, folderId: string | null = null, kind: TaskList["kind"] = "list"): TaskList => ({
+  const list = (n: number, name: string, emoji: string | null): TaskList => ({
     id: `lst_mock${String(n).padStart(16, "0")}`,
-    kind,
+    kind: "list",
     name,
     emoji,
     image: null,
-    folderId,
+    folderId: null,
     order: n * 1024,
   });
-  const folder = list(3, "Someday", "🌙", null, "folder");
-  return [list(1, "Errands", "🛒"), list(2, "Reading", "📚"), folder, list(4, "Garden", "🌱", folder.id), list(5, "Side project", null, folder.id), list(6, "Habits", "🔁")];
+  return [list(1, "Errands", "🛒"), list(2, "Reading", "📚"), list(4, "Garden", "🌱"), list(5, "Side project", null), list(6, "Habits", "🔁")];
 }
 
 const LIST = (n: number) => `lst_mock${String(n).padStart(16, "0")}`;
