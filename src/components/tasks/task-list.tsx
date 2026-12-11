@@ -952,7 +952,10 @@ export function ListChoices({
   /** The menu's own item (a right-click menu's or a dropdown's). */
   Item: React.ComponentType<{ className?: string; onSelect?: () => void; children?: ReactNode }>;
 }) {
-  const categories = useTasks((s) => categoriesOf(s.lists));
+  // categoriesOf makes a new array: the store gives the lists, and the order is worked out here, or every read
+  // would look like a change and the menu would render without end.
+  const lists = useTasks((s) => s.lists);
+  const categories = useMemo(() => categoriesOf(lists), [lists]);
   const row = (l: { id: string | null; name: string; emoji: string | null; image: string | null }) => (
     <Item key={l.id ?? "none"} className={menuItemClass} onSelect={() => onPick(l.id)}>
       <span className="inline-flex w-4 justify-center">{l.id === null ? <CircleSlash size={14} /> : <ListIcon list={l} size={14} />}</span>

@@ -3,6 +3,7 @@
 import { CalendarPlus, Check, ChevronLeft, ChevronRight, FileUp, KeyRound, Link2, LoaderCircle, X, type LucideIcon } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useRef, useState, type ReactNode } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { calendarConnectUrl, useCalendar, type AddPage } from "@/lib/calendar/store";
 import { t, tn } from "@/lib/i18n";
 import { useMail } from "@/lib/store";
@@ -275,7 +276,8 @@ function FeedForm() {
 /* ---------------------------------- Import --------------------------------- */
 
 function ImportForm() {
-  const own = useCalendar((s) => s.calendars.filter((c) => s.sources.find((x) => x.id === c.sourceId)?.kind === "local"));
+  // useShallow: the filter makes a new array on every read, which would otherwise render the form without end.
+  const own = useCalendar(useShallow((s) => s.calendars.filter((c) => s.sources.find((x) => x.id === c.sourceId)?.kind === "local")));
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
   // "" = a new calendar named after the file.
