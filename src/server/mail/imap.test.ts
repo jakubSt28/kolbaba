@@ -12,8 +12,11 @@ import {
   messageDate,
   parseProviderMessageId,
   providerMessageId,
+  textOnlySource,
+  textPartsOf,
   toRemoteMessage,
 } from "./imap/message";
+import { bigInvitation, buildMime } from "../../../test/mime";
 import { backoffDelay, compactUidSet, missingUids, uidSetParts, uidsBelow } from "./imap/sync";
 import { MailAuthError } from "./types";
 
@@ -235,6 +238,43 @@ describe("bodystructure", () => {
       "Dobrý den & vítejte Druhý",
     );
     expect(makeSnippet("x".repeat(500))).toHaveLength(200);
+  });
+});
+
+describe("text parts of big emails", () => {
+  it("picks the text, the HTML and the invitation, never the attachments", () => {
+    expect(textPartsOf(bigInvitation().structure)).toEqual(["1.1", "1.2.1", "1.3"]);
+  });
+
+  it("takes the whole message when leaving parts out isn't safe", () => {
+    const text = { type: "text/plain", body: "Ahoj" };
+    const pdf = { type: "application/pdf", encoding: "base64", disposition: "attachment", filename: "a.pdf", body: "JVBERg==" };
+    // One part: nothing to leave out.
+    expect(textPartsOf(buildMime(text).structure)).toBeNull();
+    // A forwarded email: the parser shows its text too.
+    expect(textPartsOf(buildMime({ type: "multipart/mixed", parts: [text, { type: "message/rfc822", body: "Subject: x\r\n\r\ny" }] }).structure)).toBeNull();
+    // No text at all.
+    expect(textPartsOf(buildMime({ type: "multipart/mixed", parts: [pdf, pdf] }).structure)).toBeNull();
+    // A text file attached is an attachment to the parser too.
+    expect(textPartsOf(buildMime({ type: "multipart/mixed", parts: [text, { ...text, disposition: "attachment", filename: "a.txt" }] }).structure)).toEqual(["1"]);
+  });
+
+  it("rebuilds a small email from those parts", () => {
+    const mail = bigInvitation();
+    const source = textOnlySource(mail.structure, mail.parts)!;
+    expect(mail.source.length).toBeGreaterThan(400_000);
+    expect(source.length).toBeLessThan(2_000);
+    expect(source.toString()).toContain("pos=C3=ADl=C3=A1m");
+    expect(source.toString()).not.toContain("smlouva.pdf");
+  });
+
+  it("gives up when the server left out a part or sent it decoded", () => {
+    const mail = bigInvitation();
+    const without = (key: string) => new Map([...mail.parts].filter(([k]) => k !== key));
+    expect(textOnlySource(mail.structure, without("1.2.1"))).toBeNull();
+    // Without its headers HTML would read as plain text.
+    expect(textOnlySource(mail.structure, without("1.2.1.MIME"))).toBeNull();
+    expect(textOnlySource(mail.structure, mail.parts, new Set(["1.1"]))).toBeNull();
   });
 });
 

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FolderRole, SyncState } from "../db/schema";
+import { bigInvitation, type BuiltMime } from "../../../test/mime";
 import { createImapAdapter, forgetRememberedFlags } from "./imap";
 import { MailNotFoundError, type AdapterAccount, type FlagChange, type RemoteMessage, type SyncSink } from "./types";
 
@@ -7,11 +8,17 @@ import { MailNotFoundError, type AdapterAccount, type FlagChange, type RemoteMes
 const server = vi.hoisted(() => ({
   uidValidity: BigInt(2),
   uidNext: 4,
-  messages: [] as { uid: number; flags: string[]; subject: string }[],
+  messages: [] as { uid: number; flags: string[]; subject: string; mime?: BuiltMime }[],
   /** RFC 9738 MESSAGELIMIT (Yahoo): answers past it are quietly cut off. */
   limit: undefined as number | undefined,
   /** Every SEARCH asked, in order. */
   searches: [] as { uid?: string; seq?: string }[],
+  /** Sign-ins so far. */
+  connects: 0,
+  /** What each FETCH of one message asked for: "source" (the whole message), "parts" or "head". */
+  fetched: [] as string[],
+  /** Answer a FETCH of parts without them, as a server that can't do it might. */
+  withholdParts: false,
 }));
 
 vi.mock("imapflow", async () => {
@@ -30,7 +37,9 @@ vi.mock("imapflow", async () => {
     capabilities = new Map<string, boolean>(server.limit ? [[`MESSAGELIMIT=${server.limit}`, true]] : []);
     mailbox: unknown = false;
     private path = "";
-    async connect() {}
+    async connect() {
+      server.connects++;
+    }
     async logout() {}
     close() {}
     async list() {
@@ -53,27 +62,30 @@ vi.mock("imapflow", async () => {
         .map((m) => m.uid)
         .slice(0, server.limit ?? Infinity);
     }
-    private row(m: (typeof server.messages)[number], seq: number) {
+    private row(m: (typeof server.messages)[number], seq: number, query?: { bodyParts?: string[] }) {
+      const parts = query?.bodyParts && m.mime && !server.withholdParts ? new Map(query.bodyParts.map((key) => [key.toLowerCase(), m.mime!.parts.get(key)!])) : undefined;
       return {
         seq,
         uid: m.uid,
-        size: 100,
+        size: m.mime?.source.length ?? 100,
         flags: new Set(m.flags),
         envelope: { subject: m.subject, from: [{ name: "A", address: "a@b.cz" }] },
         internalDate: new Date("2026-10-01T00:00:00Z"),
-        bodyStructure: { type: "text/plain", encoding: "8bit" },
-        source: raw(m.subject),
+        bodyStructure: m.mime?.structure ?? { type: "text/plain", encoding: "8bit" },
+        source: m.mime?.source ?? raw(m.subject),
+        ...(parts ? { bodyParts: parts } : {}),
       };
     }
-    async fetchAll(range: string, _query: unknown, options?: { uid?: boolean }) {
+    async fetchAll(range: string, query: { bodyParts?: string[] }, options?: { uid?: boolean }) {
       return this.box()
-        .map((m, i) => this.row(m, i + 1))
+        .map((m, i) => this.row(m, i + 1, query))
         .filter((r) => inRange(range, options?.uid ? r.uid : r.seq));
     }
-    async fetchOne(uid: string, query: unknown) {
+    async fetchOne(uid: string, query: { source?: boolean; bodyParts?: string[] }) {
+      server.fetched.push(query.source ? "source" : query.bodyParts ? "parts" : "head");
       return (await this.fetchAll(uid, query, { uid: true }))[0] ?? false;
     }
-    async *fetch(range: string, query: unknown, options?: { uid?: boolean }) {
+    async *fetch(range: string, query: { bodyParts?: string[] }, options?: { uid?: boolean }) {
       for (const row of await this.fetchAll(range, query, options)) yield row;
     }
   }
@@ -140,6 +152,9 @@ describe("ImapAdapter incrementalSync (mocked server)", () => {
     server.uidNext = 4;
     server.limit = undefined;
     server.searches = [];
+    server.connects = 0;
+    server.fetched = [];
+    server.withholdParts = false;
     server.messages = [
       { uid: 1, flags: ["\\Seen"], subject: "jedna" },
       { uid: 3, flags: [], subject: "tři" },
@@ -203,6 +218,34 @@ describe("ImapAdapter incrementalSync (mocked server)", () => {
     await expect(adapter.fetchBody({ providerMessageId: "INBOX:1:1" })).rejects.toBeInstanceOf(MailNotFoundError);
     await expect(adapter.fetchAttachment({ providerMessageId: "INBOX:2:2" }, "2")).rejects.toBeInstanceOf(MailNotFoundError);
     await expect(adapter.fetchBody({ providerMessageId: "INBOX:2:1" })).resolves.toMatchObject({ text: "Tělo jedna" });
+  });
+
+  it("fetches several bodies with one sign-in, a vanished one as null", async () => {
+    const bodies = await createImapAdapter(account({})).fetchBodies!([
+      { providerMessageId: "INBOX:2:1" },
+      { providerMessageId: "INBOX:2:2" },
+      { providerMessageId: "INBOX:2:3" },
+    ]);
+    expect(bodies.map((b) => b?.text ?? null)).toEqual(["Tělo jedna", null, "Tělo tři"]);
+    expect(server.connects).toBe(1);
+  });
+
+  it("opens a big email from its text parts, without downloading the attachment", async () => {
+    server.messages.push({ uid: 4, flags: [], subject: "Smlouva", mime: bigInvitation() });
+    const adapter = createImapAdapter(account({}));
+    const ref = { providerMessageId: "INBOX:2:4" };
+    const body = await adapter.fetchBody(ref);
+    expect(server.fetched).toEqual(["head", "parts"]);
+    expect(body.text).toBe("Ahoj, posílám smlouvu k podpisu.");
+    expect(body.html).toContain('<b>posílám</b> smlouvu k podpisu.</p><img src="cid:logo@example.com">');
+    expect(body.invite).toMatchObject({ method: "REQUEST", uid: "podpis-smlouvy@example.com" });
+    expect(body.attachments.map((a) => a.name)).toEqual(["attachment.png", "attachment.calendar", "smlouva.pdf", "invite.ics"]);
+
+    // The same as read from the whole message, which is what a server that won't send parts gets.
+    server.fetched = [];
+    server.withholdParts = true;
+    expect(await adapter.fetchBody(ref)).toEqual(body);
+    expect(server.fetched).toEqual(["head", "parts", "source"]);
   });
 
   it("without CONDSTORE: imports new UIDs, re-checks flags and detects expunges", async () => {

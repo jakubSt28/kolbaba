@@ -38,6 +38,8 @@ import {
   makeSnippet,
   parseProviderMessageId,
   providerMessageId,
+  textOnlySource,
+  textPartsOf,
   toRemoteMessage,
   type FolderContext,
   type PrefetchedBody,
@@ -655,17 +657,53 @@ class ImapAdapter implements MailAdapter {
   }
 
   async fetchBody(ref: MessageRef): Promise<MessageBody> {
+    return this.withClient((client) => this.readBody(client, ref));
+  }
+
+  /** Signs in once for all of them, not once per message. A message gone since comes back as null. */
+  async fetchBodies(refs: MessageRef[]): Promise<(MessageBody | null)[]> {
+    if (!refs.length) return [];
     return this.withClient(async (client) => {
-      const { lock, path, uid } = await this.lockMessage(client, ref, true);
-      try {
-        const msg = await client.fetchOne(String(uid), { uid: true, source: true, bodyStructure: true }, { uid: true });
-        if (!msg || !msg.source) throw new MailNotFoundError(`Message ${uid} not found in ${path}`);
-        const { html, text, invite } = await parseBody(msg.source);
-        return { html, text, attachments: attachmentsFromStructure(msg.bodyStructure), ...(invite ? { invite } : {}) };
-      } finally {
-        lock.release();
+      const out: (MessageBody | null)[] = [];
+      for (const ref of refs) {
+        out.push(
+          await this.readBody(client, ref).catch((err) => {
+            if (err instanceof MailNotFoundError) return null;
+            throw err;
+          }),
+        );
       }
+      return out;
     });
+  }
+
+  /**
+   * A big email (the ones the sync leaves without a body, usually for their attachments) comes as its
+   * text parts only: a 20 MB attachment isn't downloaded just to show the text. Anything unusual, and
+   * small mail, comes whole.
+   */
+  private async readBody(client: ImapFlow, ref: MessageRef): Promise<MessageBody> {
+    const { lock, path, uid } = await this.lockMessage(client, ref, true);
+    try {
+      const head = await client.fetchOne(String(uid), { uid: true, size: true, bodyStructure: true }, { uid: true });
+      if (!head) throw new MailNotFoundError(`Message ${uid} not found in ${path}`);
+      const parts = (head.size ?? 0) > BODY_PREFETCH_LIMIT ? textPartsOf(head.bodyStructure) : null;
+      let source: Buffer | null = null;
+      if (parts && head.bodyStructure) {
+        // A server that refuses to fetch by part still gives the whole message below.
+        const msg = await client.fetchOne(String(uid), { uid: true, bodyParts: parts.flatMap((p) => [`${p}.MIME`, p]) }, { uid: true }).catch(() => null);
+        source = msg && msg.bodyParts ? textOnlySource(head.bodyStructure, msg.bodyParts, msg.binaryParts) : null;
+      }
+      if (!source) {
+        const msg = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
+        if (!msg || !msg.source) throw new MailNotFoundError(`Message ${uid} not found in ${path}`);
+        source = msg.source;
+      }
+      const { html, text, invite } = await parseBody(source);
+      return { html, text, attachments: attachmentsFromStructure(head.bodyStructure), ...(invite ? { invite } : {}) };
+    } finally {
+      lock.release();
+    }
   }
 
   async fetchAttachment(ref: MessageRef, attachmentId: string): Promise<AttachmentContent> {

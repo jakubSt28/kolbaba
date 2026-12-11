@@ -938,6 +938,27 @@ export const useMail = create<MailState>()(
       };
       const recovering = new Map<string, Promise<void>>();
 
+      /** The conversation's tab comes to the front, whether or not the conversation itself is here yet. */
+      const showThreadTab = (id: string, opts?: { newTab?: boolean }) => {
+        const s = get();
+        const existing = s.tabs.find((t) => t.kind === "thread" && t.threadId === id);
+        if (existing) {
+          set({
+            activeTabId: existing.id,
+            selectedId: id,
+            tabs: opts?.newTab ? s.tabs.map((t) => (t.id === existing.id ? { ...t, preview: false } : t)) : s.tabs,
+          });
+          return;
+        }
+        const tab: Tab = { id: uid("tab"), kind: "thread", threadId: id, preview: !opts?.newTab };
+        // Single click reuses the preview tab (like VS Code), so tabs don't pile up.
+        const previewIdx = s.tabs.findIndex((t) => t.preview);
+        const tabs = [...s.tabs];
+        if (!opts?.newTab && previewIdx >= 0) tabs[previewIdx] = tab;
+        else tabs.push(tab);
+        set({ tabs, activeTabId: tab.id, selectedId: id });
+      };
+
       /**
        * The No reply yet list from the server: those conversations wait, others here that waited no
        * longer do. Unlike other lists, nothing is dropped: the same conversations also live in Inbox or Sent.
@@ -1606,13 +1627,18 @@ export const useMail = create<MailState>()(
 
         openThreadById: async (id, opts) => {
           if (!get().threads[id] && LIVE) {
+            // On screen at once with the conversation's outline (ThreadView fetches it, with Try again if
+            // that fails), not after the network with whatever was showing until then.
+            showThreadTab(id, opts);
             try {
-              const full = await fetchThread(id);
-              set((s) => ({ threads: { ...s.threads, [id]: full } }));
-            } catch (err) {
-              toast({ message: (err as Error).message });
+              await get().recoverThread(id);
+            } catch {
               return;
             }
+            // Opened properly (marked read) only if it's still the one showing: going back meanwhile meant it.
+            const s = get();
+            const active = s.tabs.find((t) => t.id === s.activeTabId);
+            if (!s.threads[id] || active?.kind !== "thread" || active.threadId !== id) return;
           }
           get().openThread(id, opts);
         },
@@ -2005,26 +2031,7 @@ export const useMail = create<MailState>()(
             remote(id, { unread: false }, thread);
           }
           void get().loadThread(id);
-
-          const existing = s.tabs.find((t) => t.kind === "thread" && t.threadId === id);
-          if (existing) {
-            set({
-              activeTabId: existing.id,
-              selectedId: id,
-              tabs: opts?.newTab
-                ? s.tabs.map((t) => (t.id === existing.id ? { ...t, preview: false } : t))
-                : s.tabs,
-            });
-            return;
-          }
-
-          const tab: Tab = { id: uid("tab"), kind: "thread", threadId: id, preview: !opts?.newTab };
-          // Single click reuses the preview tab (like VS Code), so tabs don't pile up.
-          const previewIdx = s.tabs.findIndex((t) => t.preview);
-          const tabs = [...s.tabs];
-          if (!opts?.newTab && previewIdx >= 0) tabs[previewIdx] = tab;
-          else tabs.push(tab);
-          set({ tabs, activeTabId: tab.id, selectedId: id });
+          showThreadTab(id, opts);
         },
 
         openDraft: (id) => {

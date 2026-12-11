@@ -66,6 +66,15 @@ export type NewsAction =
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: "2026-12-11-open-from-notification",
+    date: "2026-12-11",
+    icon: "bell",
+    title: tk("A notification opens its email straight away"),
+    body: tk(
+      "Tapping a notification now opens the email right away, not the list first. Emails with big attachments open faster too: their text no longer waits for the attachments to download, and new ones are ready as soon as they arrive.",
+    ),
+  },
+  {
     id: "2026-12-11-pick-several-tasks",
     date: "2026-12-11",
     icon: "tasks",

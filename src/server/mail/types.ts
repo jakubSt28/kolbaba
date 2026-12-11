@@ -202,6 +202,8 @@ export interface MailAdapter {
    */
   watch?(onChange: () => void): Promise<() => Promise<void>>;
   fetchBody(ref: MessageRef): Promise<MessageBody>;
+  /** Several at once over one connection (IMAP signs in once). A message gone since comes back as null. */
+  fetchBodies?(refs: MessageRef[]): Promise<(MessageBody | null)[]>;
   fetchAttachment(ref: MessageRef, attachmentId: string): Promise<AttachmentContent>;
   setFlags(refs: MessageRef[], flags: { unread?: boolean; pinned?: boolean }): Promise<void>;
   /** Move to a special folder: archive, back to inbox, trash, spam. */

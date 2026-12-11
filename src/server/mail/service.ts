@@ -621,6 +621,51 @@ async function listUnanswered(userId: string, opts: ListOptions): Promise<Thread
   return (await withSummaries(waiting)).map((th) => ({ ...th, awaiting: true }));
 }
 
+type BodylessMessage = Pick<MessageRow, "id" | "providerMessageId" | "imapPath" | "imapUid" | "attachments">;
+
+/**
+ * Bodies the sync didn't keep (an IMAP email over 200 KB, a very long Gmail one), downloaded from the
+ * mail server and stored, so the next open doesn't wait for it. A message gone there is skipped.
+ */
+async function storeMissingBodies(account: AccountRow, missing: BodylessMessage[]) {
+  await withAdapter(account, async (adapter) => {
+    const refs = missing.map(refOf);
+    const bodies = adapter.fetchBodies ? await adapter.fetchBodies(refs) : [];
+    for (const [i, m] of missing.entries()) {
+      const body = adapter.fetchBodies ? bodies[i] : await adapter.fetchBody(refs[i]);
+      if (!body) continue;
+      await db()
+        .update(schema.messages)
+        .set({
+          bodyHtml: body.html,
+          bodyText: body.text ?? "",
+          attachments: body.attachments.length ? body.attachments : m.attachments,
+          ...(body.invite ? { invite: body.invite } : {}),
+        })
+        .where(eq(schema.messages.id, m.id));
+    }
+  });
+}
+
+/** How many new emails one sync fetches bodies for; anything past that waits until it's opened. */
+const PREFETCH_BODIES = 10;
+
+/**
+ * New mail that came without its body gets it right after its notification, so tapping the
+ * notification (or opening the email from the list) shows it without waiting for the mail server.
+ */
+export async function prefetchBodies(account: AccountRow, messageIds: string[]) {
+  const ms = schema.messages;
+  if (!messageIds.length) return;
+  const missing = await db()
+    .select({ id: ms.id, providerMessageId: ms.providerMessageId, imapPath: ms.imapPath, imapUid: ms.imapUid, attachments: ms.attachments })
+    .from(ms)
+    .where(and(eq(ms.accountId, account.id), inArray(ms.id, messageIds), isNull(ms.bodyHtml), isNull(ms.bodyText)))
+    .orderBy(desc(ms.date))
+    .limit(PREFETCH_BODIES);
+  if (missing.length) await storeMissingBodies(account, missing);
+}
+
 /**
  * Full conversation with sanitised bodies. Bodies the sync didn't prefetch are downloaded from the
  * provider now and cached.
@@ -632,20 +677,7 @@ export async function getThread(userId: string, threadId: string, opts: { allowR
   const missing = rows.filter((m) => m.bodyHtml === null && m.bodyText === null);
   if (missing.length) {
     const account = await ownedAccount(userId, thread.accountId);
-    await withAdapter(account, async (adapter) => {
-      for (const m of missing) {
-        const body = await adapter.fetchBody(refOf(m));
-        await db()
-          .update(schema.messages)
-          .set({
-            bodyHtml: body.html,
-            bodyText: body.text ?? "",
-            attachments: body.attachments.length ? body.attachments : m.attachments,
-            ...(body.invite ? { invite: body.invite } : {}),
-          })
-          .where(eq(schema.messages.id, m.id));
-      }
-    }).catch((err) => logWarn("body fetch failed", err));
+    await storeMissingBodies(account, missing).catch((err) => logWarn("body fetch failed", err));
     rows = (await threadMessages(threadId)).filter(shown);
   }
 

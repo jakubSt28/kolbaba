@@ -7,7 +7,7 @@ import { watchForUpdates } from "@/lib/app-update";
 import { watchForCodes } from "@/lib/codes";
 import { takeConnectMessage } from "@/lib/connect-message";
 import { getLocale, resolveLocale, setLocale, t } from "@/lib/i18n";
-import { type ApiError, fetchThread, LIVE } from "@/lib/live";
+import { LIVE } from "@/lib/live";
 import { pushState, registerServiceWorker, setBadge } from "@/lib/push-client";
 import { badgeTotal, isFolderId, useMail } from "@/lib/store";
 import { useShortcuts } from "@/lib/use-shortcuts";
@@ -63,7 +63,7 @@ async function handleDeepLink(url: URL) {
   const p = url.searchParams;
   // Sentences from the way back from Google or Microsoft come in a cookie only our server sets, never from the link.
   const said = p.has("connect") ? takeConnectMessage() : {};
-  const { openThread, pushToast, setFolder, setScope } = useMail.getState();
+  const { openThreadById, pushToast, setFolder, setScope } = useMail.getState();
   const raw = p.get("thread");
   // Ids only: a link must not steer the app's requests to some other API path.
   const thread = raw && /^[\w-]{1,64}$/.test(raw) ? raw : null;
@@ -73,14 +73,8 @@ async function handleDeepLink(url: URL) {
   if (mailbox && (mailbox === "all" || useMail.getState().accounts.some((a) => a.id === mailbox))) setScope(mailbox);
   const folder = p.get("folder");
   if (folder && isFolderId(folder)) setFolder(folder);
-  if (thread) {
-    if (LIVE && !useMail.getState().threads[thread]) {
-      const full = await fetchThread(thread).catch((err: ApiError) => err);
-      if (!(full instanceof Error)) useMail.setState((s) => ({ threads: { ...s.threads, [thread]: full } }));
-      else pushToast({ message: full.status === 404 ? t("This conversation is gone.") : t("Couldn't load the conversation. Check your connection.") });
-    }
-    openThread(thread);
-  }
+  // Shown right away, still loading when it just arrived (a notification): never the list first.
+  if (thread) void openThreadById(thread);
   // An agent sent or scheduled something: its notification opens AI activity, where it can be undone.
   if (p.has("activity")) useMail.getState().openActivity("agents");
   // "?settings=agents" opens that section (the website's recipes link there).

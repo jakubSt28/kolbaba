@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { snippetFromHtml } from "../sanitize";
 import type { FetchMessageObject, MessageAddressObject, MessageStructureObject } from "imapflow";
 import type { AttachmentMeta, FolderRole, Person } from "../../db/schema";
@@ -170,6 +171,84 @@ export function findTextPart(root: MessageStructureObject | undefined): TextPart
     return null;
   };
   return (root && walk(root)) || html;
+}
+
+/** What the mail parser (mailparser) reads as an email's text, when not marked as an attachment; any other part is one to it. */
+const PARSER_TEXT_TYPES = new Set(["text/plain", "text/html", "message/delivery-status"]);
+
+function isParserText(node: MessageStructureObject): boolean {
+  const disposition = dispositionOf(node);
+  return PARSER_TEXT_TYPES.has(node.type.toLowerCase()) && (!disposition || disposition === "inline");
+}
+
+/** An invitation, which parseBody looks for among the attachments. */
+function isCalendar(node: MessageStructureObject): boolean {
+  return node.type.toLowerCase() === "text/calendar" || /\.ics$/i.test(filenameOf(node) ?? "");
+}
+
+/**
+ * The parts a big email's text is made of, plus its first invitation, so opening it needn't download
+ * its attachments. Null when only the whole message will do: a message of one part (nothing to leave
+ * out), an email inside the email (the parser reads its text too), or no text at all.
+ */
+export function textPartsOf(root: MessageStructureObject | undefined): string[] | null {
+  if (!root?.type.toLowerCase().startsWith("multipart/")) return null;
+  const parts: string[] = [];
+  let texts = 0;
+  let calendar = false;
+  let nested = false;
+  const walk = (node: MessageStructureObject) => {
+    const type = node.type.toLowerCase();
+    if (type.startsWith("multipart/")) return void node.childNodes?.forEach(walk);
+    if (type.startsWith("message/") && type !== "message/delivery-status") nested = true;
+    else if (isParserText(node)) {
+      parts.push(partOf(node));
+      texts++;
+    } else if (!calendar && isCalendar(node)) {
+      parts.push(partOf(node));
+      calendar = true;
+    }
+  };
+  walk(root);
+  return nested || !texts ? null : parts;
+}
+
+/**
+ * The email rebuilt from just those parts (`n.MIME` headers and `n` content, as fetched), nested as in
+ * the original. The parser makes the same text, HTML and invitation of it as of the whole message:
+ * attachments add nothing to those. Null when the server left out a part, so the caller falls back.
+ */
+export function textOnlySource(root: MessageStructureObject, fetched: Map<string, Buffer>, binary?: Set<string>): Buffer | null {
+  const wanted = new Set(textPartsOf(root));
+  const got = new Map([...fetched].map(([key, value]) => [key.toLowerCase(), value]));
+  // Content that came already decoded (FETCH BINARY) no longer matches its Content-Transfer-Encoding.
+  if (binary?.size) return null;
+  let complete = true;
+  const build = (node: MessageStructureObject): Buffer[] | null => {
+    const type = node.type.toLowerCase();
+    if (type.startsWith("multipart/")) {
+      const children = (node.childNodes ?? []).map(build).filter((c): c is Buffer[] => !!c);
+      if (!children.length) return null;
+      const boundary = `kolbaba-${randomUUID()}`;
+      return [
+        Buffer.from(`Content-Type: ${type}; boundary="${boundary}"\r\n\r\n`),
+        ...children.flatMap((child) => [Buffer.from(`--${boundary}\r\n`), ...child, Buffer.from("\r\n")]),
+        Buffer.from(`--${boundary}--\r\n`),
+      ];
+    }
+    const part = partOf(node);
+    if (!wanted.has(part)) return null;
+    const headers = got.get(`${part}.mime`)?.toString("latin1").replace(/\s+$/, "");
+    const content = got.get(part);
+    // Without its headers a part reads as plain text: an HTML email would show as code.
+    if (!headers || content === undefined || (type !== "text/plain" && !/^content-type:/im.test(headers))) {
+      complete = false;
+      return null;
+    }
+    return [Buffer.from(`${headers}\r\n\r\n`, "latin1"), content];
+  };
+  const built = build(root);
+  return built && complete ? Buffer.concat(built) : null;
 }
 
 /**

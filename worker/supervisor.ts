@@ -3,6 +3,7 @@ import { ACCOUNT_COLUMNS, db, schema } from "@/server/db";
 import { env } from "@/server/env";
 import { adapterFor, toAdapterAccount, type AccountRow } from "@/server/mail/adapters";
 import { watchGmail } from "@/server/mail/gmail";
+import { prefetchBodies } from "@/server/mail/service";
 import { importHistoryStep, loadAccount, notifyNewMail, syncAccount } from "@/server/sync/engine";
 import { processDueOutbox } from "@/server/sync/outbox";
 import type { WorkerNudge } from "@/server/worker-client";
@@ -171,7 +172,11 @@ export class Supervisor {
       const wasBroken = row.status === "auth_error";
       try {
         const fresh = await syncAccount(row);
-        if (fresh.length) await notifyNewMail(row, fresh);
+        if (fresh.length) {
+          await notifyNewMail(row, fresh);
+          // Right after the notification, before it's tapped: the email then opens without waiting for its body.
+          await prefetchBodies(row, fresh.map((m) => m.messageId)).catch((err) => logWarn(`[${box.id}] body prefetch failed`, err));
+        }
         // A reconnected mailbox (new credentials) gets its live connection back.
         if (wasBroken && !box.stopWatch) await this.goLive(box);
       } catch (err) {
