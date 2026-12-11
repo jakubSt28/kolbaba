@@ -15,6 +15,9 @@ export const news: Dictionary = {
   "A notification opens its email straight away": "Upozornění otevře svůj mail hned",
   "Tapping a notification now opens the email right away, not the list first. Emails with big attachments open faster too: their text no longer waits for the attachments to download, and new ones are ready as soon as they arrive.":
     "Klepnutí na upozornění teď otevře rovnou daný mail, ne nejdřív seznam. Rychleji se otevírají i maily s velkými přílohami: jejich text už nečeká, až se stáhnou přílohy, a nové jsou připravené hned, jak přijdou.",
+  "Back on Android takes you back to the list": "Zpět na Androidu tě vrátí na seznam",
+  "The back button and the back gesture on Android now close what you opened, such as an email, a sheet or the menu, and take you back to the list. They no longer close the app.":
+    "Tlačítko i gesto zpět na Androidu teď zavře, co máš otevřené, třeba mail, panel nebo nabídku, a vrátí tě na seznam. Aplikaci už nezavírají.",
   "Pick several tasks and change them all at once": "Vyber víc úkolů a změň je všechny najednou",
   "On a computer, ⌘-click tasks (Ctrl-click on Windows) to pick them one by one, or Shift-click to pick every task between two. ⌘A picks all the tasks on screen. The bar at the bottom then gives them a date, a priority or a category, marks them done or deletes them. A right-click on one of them does the same, and you can drag them onto a category in the sidebar. A link in a task's description now opens with a click, too.":
     "Na počítači vybíráš úkoly jeden po druhém kliknutím s ⌘ (na Windows s Ctrl), nebo se Shiftem vybereš všechny úkoly mezi dvěma. ⌘A vybere všechny úkoly na obrazovce. Lišta dole jim pak nastaví datum, prioritu nebo kategorii, označí je jako hotové nebo je smaže. Totéž umí pravé tlačítko na kterémkoli z nich a můžeš je i přetáhnout na kategorii v postranním panelu. A odkaz v popisu úkolu se teď otevře kliknutím.",

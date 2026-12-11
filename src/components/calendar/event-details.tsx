@@ -9,6 +9,7 @@ import { isLink, mapsUrl } from "@/lib/calendar/places";
 import { describeRule } from "@/lib/calendar/recurrence";
 import { useCalendar } from "@/lib/calendar/store";
 import type { AttendeeStatus, CalEvent, EditScope } from "@/lib/calendar/types";
+import { useBackButton } from "@/lib/back-button";
 import { useSwipe } from "@/lib/gestures";
 import { t, tk, tn } from "@/lib/i18n";
 import { useMail } from "@/lib/store";
@@ -52,6 +53,7 @@ export function EventDetailsHost({ mobile }: { mobile: boolean }) {
   const open = useCalendar((s) => s.openEvent);
   const event = useCalendar((s) => (s.openEvent ? s.events.find((e) => e.id === s.openEvent!.id) : undefined));
   const close = useCalendar((s) => s.closeEvent);
+  useBackButton(mobile && !!open && !!event, close);
   const anchor = useMemo(
     () => ({ current: { getBoundingClientRect: () => DOMRect.fromRect(open?.rect ?? { x: 0, y: 0, width: 0, height: 0 }) } }),
     // The same spot until another event is opened.

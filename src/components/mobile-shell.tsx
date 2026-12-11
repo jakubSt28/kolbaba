@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { forwardRef, memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useShallow } from "zustand/react/shallow";
+import { useBackButton } from "@/lib/back-button";
 import { useCalendar } from "@/lib/calendar/store";
 import { EDGE, useSwipe } from "@/lib/gestures";
 import { isCategoryView } from "@/lib/insights";
@@ -86,6 +87,16 @@ export function MobileShell() {
   const taskOpen = useTasks((s) => !!s.selectedId && s.tasks.some((x) => x.id === s.selectedId));
   const onTop = mode === "mail" ? !!pushed : mode === "tasks" && taskOpen;
   useTopEdge(onTop ? "var(--solid)" : null);
+  // Android's back closes the conversation or the sheet, not the app. Only while the mail is in view:
+  // under the calendar and the tasks it stays open, but hidden.
+  const closeTab = useMail((s) => s.closeTab);
+  const inMail = mode === "mail";
+  useBackButton(inMail && !!pushed, () => pushed && closeTab(pushed.id));
+  useBackButton(inMail && !!sheet, () => sheet && closeTab(sheet.id));
+  // Here, not in each Drawer: the calendar and the tasks have their own, open together with this one.
+  const drawerOpen = useMail((s) => s.drawerOpen);
+  const setDrawerOpen = useMail((s) => s.setDrawerOpen);
+  useBackButton(drawerOpen, () => setDrawerOpen(false));
 
   return (
     // A plain canvas on the phone: the soft colour fields read as smudges under the status bar.
@@ -108,7 +119,7 @@ export function MobileShell() {
         transition={pushSpring}
         style={{ overflow: "hidden" }}
       >
-        <ListScreen onPickMailbox={() => setPicking(true)} />
+        <ListScreen onPickMailbox={() => setPicking(true)} inView={inMail} />
         <motion.div
           className="pointer-events-none absolute inset-0 bg-black"
           initial={false}
@@ -160,6 +171,7 @@ function Sheet({ tab }: { tab: SheetTab }) {
 
 /** The mailbox picker as a bottom sheet: the same list as the desktop switcher, sized for a thumb. */
 function MailboxSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  useBackButton(open, onClose);
   const [ref, y] = useSwipe({ way: "down", onSwipe: onClose, enabled: open });
   return (
     <AnimatePresence>
@@ -266,7 +278,7 @@ const PhoneRow = memo(function PhoneRow({
   );
 });
 
-function ListScreen({ onPickMailbox }: { onPickMailbox: () => void }) {
+function ListScreen({ onPickMailbox, inView }: { onPickMailbox: () => void; inView: boolean }) {
   const items = useListItems();
   const scroller = useRef<HTMLDivElement>(null);
   const checked = useMail(useShallow((s) => s.checked.filter((id) => s.threads[id] || s.drafts[id])));
@@ -292,6 +304,9 @@ function ListScreen({ onPickMailbox }: { onPickMailbox: () => void }) {
     setQuery("");
     setSearchOpen(false);
   };
+  // Back leaves search, and picking several emails, before it leaves the app.
+  useBackButton(inView && searching, closeSearch);
+  useBackButton(inView && selecting, () => useMail.getState().clearChecked());
   const scopeLabel = useScopeLabel();
   const noMailbox = useMail((s) => LIVE && s.ready && s.accounts.length === 0);
   const ready = useMail((s) => s.ready);

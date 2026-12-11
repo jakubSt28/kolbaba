@@ -32,6 +32,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { addPasskey, confirmWithCode, confirmWithPasskey, sendConfirmCode, signOut } from "@/components/auth/auth-client";
 import { LegalLinks, SourceCodeLink } from "@/components/legal-links";
 import { ACCENTS, BRAND } from "@/lib/brand";
+import { useBackButton } from "@/lib/back-button";
 import { useSwipe } from "@/lib/gestures";
 import { detectLocale, getLocale, LANGUAGE_SETTINGS, t, tk, tn, type LanguageSetting, type Locale } from "@/lib/i18n";
 import { api, clearSnapshots, LIVE } from "@/lib/live";
@@ -179,6 +180,8 @@ function SettingsSheet({ open, onClose }: { open: boolean; onClose: () => void }
     if (open) setSection(requested && SECTIONS.some((s) => s.id === requested) ? (requested as Section) : null);
   }
   const [sheet, y] = useSwipe({ way: "down", onSwipe: onClose, enabled: open });
+  useBackButton(open, onClose);
+  useBackButton(open && !!section, () => setSection(null));
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {

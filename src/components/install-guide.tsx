@@ -4,6 +4,7 @@ import { Bell, Check, Compass, Copy, Dock, EllipsisVertical, Info, MonitorDown, 
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { create } from "zustand";
+import { useBackButton } from "@/lib/back-button";
 import { useSwipe } from "@/lib/gestures";
 import { t } from "@/lib/i18n";
 import { browserGuide, canPromptInstall, installGuide, installOffer, isMac, isStandalone, onInstallChange, promptInstall, type InstallGuide, type InstallOffer } from "@/lib/install";
@@ -285,6 +286,7 @@ export function InstallGuideHost({ mobile }: { mobile: boolean }) {
   }, [pushToast]);
 
   const [sheet, sheetY] = useSwipe({ way: "down", onSwipe: closeGuide, enabled: !!guide && mobile });
+  useBackButton(!!guide && mobile, closeGuide);
 
   if (!mobile) {
     return (

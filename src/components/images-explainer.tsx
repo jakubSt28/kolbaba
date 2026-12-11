@@ -1,6 +1,7 @@
 "use client";
 
 import { Dialog } from "radix-ui";
+import { useBackButton } from "@/lib/back-button";
 import { useSwipe } from "@/lib/gestures";
 import { t } from "@/lib/i18n";
 import { useMail } from "@/lib/store";
@@ -20,6 +21,7 @@ export function ImagesExplainerHost() {
 
   // At the bottom of a phone's screen: a swipe down puts it away.
   const [sheet] = useSwipe({ way: "down", onSwipe: close, enabled: open, slideOut: true });
+  useBackButton(open, close);
 
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && close()}>

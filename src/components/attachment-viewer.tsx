@@ -3,6 +3,7 @@
 import { ChevronLeft, ChevronRight, Download, LoaderCircle, MessageSquareText, RotateCw, Share, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useBackButton } from "@/lib/back-button";
 import { create } from "zustand";
 import { t } from "@/lib/i18n";
 import type { Attachment } from "@/lib/types";
@@ -98,20 +99,7 @@ async function prepare(name: string, blob: Blob, preview: Preview): Promise<NonN
 export function AttachmentViewerHost() {
   const { files, index, open } = useViewer();
   // Back (Android button, iPhone edge swipe) closes the viewer instead of leaving the app.
-  useEffect(() => {
-    if (!open) return;
-    history.pushState({ kolbabaViewer: true }, "");
-    let popped = false;
-    const onPop = () => {
-      popped = true;
-      close();
-    };
-    window.addEventListener("popstate", onPop);
-    return () => {
-      window.removeEventListener("popstate", onPop);
-      if (!popped && history.state?.kolbabaViewer) history.back();
-    };
-  }, [open]);
+  useBackButton(open, close);
 
   // The downloaded files are kept only while the viewer is open.
   useEffect(() => {

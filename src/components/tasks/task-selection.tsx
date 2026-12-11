@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { DropdownMenu } from "radix-ui";
 import { forwardRef, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { useBackButton } from "@/lib/back-button";
 import { useSwipe } from "@/lib/gestures";
 import { t } from "@/lib/i18n";
 import { dayFrom, priorityLabel } from "@/lib/tasks/logic";
@@ -147,6 +148,7 @@ function SheetItem({ className, onSelect, children }: { className?: string; onSe
 /** A sheet from the bottom of the screen, like the one for snoozing mail. */
 function Sheet({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
   const [ref, y] = useSwipe({ way: "down", onSwipe: onClose, enabled: open });
+  useBackButton(open, onClose);
   return (
     <AnimatePresence>
       {open && (

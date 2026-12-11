@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { eventSpan, formatWhen } from "@/lib/calendar/dates";
 import { useCalendar } from "@/lib/calendar/store";
 import type { CalEvent } from "@/lib/calendar/types";
+import { useBackButton } from "@/lib/back-button";
 import { useSwipe } from "@/lib/gestures";
 import { t } from "@/lib/i18n";
 import { track } from "@/lib/usage";
@@ -39,6 +40,7 @@ export function CalendarSearch({ mobile }: { mobile?: boolean }) {
 
   // On a phone it covers the calendar: a swipe to the right closes it, like going back.
   const [screen] = useSwipe({ way: "right", onSwipe: closeSearch, enabled: !!mobile && !!search, slideOut: true });
+  useBackButton(!!mobile && !!search, closeSearch);
 
   if (!search) return null;
 

@@ -3,6 +3,7 @@
 import { Inbox } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useState } from "react";
+import { useBackButton } from "@/lib/back-button";
 import { useSwipe } from "@/lib/gestures";
 import { t } from "@/lib/i18n";
 import { LIVE } from "@/lib/live";
@@ -117,6 +118,7 @@ export function WelcomeHost() {
 
   // At the bottom of a phone's screen: a swipe down puts it away, as "Not now" does.
   const [sheet] = useSwipe({ way: "down", onSwipe: dismiss, enabled: open, slideOut: true });
+  useBackButton(open, dismiss);
 
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && dismiss()}>

@@ -75,6 +75,15 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     ),
   },
   {
+    id: "2026-12-11-android-back",
+    date: "2026-12-11",
+    icon: "swipe",
+    title: tk("Back on Android takes you back to the list"),
+    body: tk(
+      "The back button and the back gesture on Android now close what you opened, such as an email, a sheet or the menu, and take you back to the list. They no longer close the app.",
+    ),
+  },
+  {
     id: "2026-12-11-pick-several-tasks",
     date: "2026-12-11",
     icon: "tasks",

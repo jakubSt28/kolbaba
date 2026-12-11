@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { DropdownMenu } from "radix-ui";
 import { useEffect } from "react";
 import { useCalendar } from "@/lib/calendar/store";
+import { useBackButton } from "@/lib/back-button";
 import { useSwipe } from "@/lib/gestures";
 import { t } from "@/lib/i18n";
 import { LIVE } from "@/lib/live";
@@ -238,6 +239,7 @@ export function MobileTasks() {
   const setDrawerOpen = useMail((s) => s.setDrawerOpen);
   const close = () => useTasks.getState().select(null);
   const checked = useChecked();
+  useBackButton(selected, close);
   const adds = view !== "completed" && view !== "trash";
   const screen = useDrawerSwipe(!checked.length && !selected);
 

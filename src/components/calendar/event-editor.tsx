@@ -8,6 +8,7 @@ import { presetOf, REPEAT_LABELS, REPEAT_PRESETS, ruleFor, type RepeatPreset } f
 import { useCalendar } from "@/lib/calendar/store";
 import type { Calendar, CalendarSource, EventInput } from "@/lib/calendar/types";
 import { t } from "@/lib/i18n";
+import { useBackButton } from "@/lib/back-button";
 import { useSwipe } from "@/lib/gestures";
 import { LIVE } from "@/lib/live";
 import { useMail } from "@/lib/store";
@@ -29,6 +30,7 @@ export function EventEditorHost({ mobile }: { mobile: boolean }) {
   const left = useBesideTheDraft(!mobile && !!editor);
   // On a phone a swipe down on its header closes it, as its X does; not in the form, where it's scrolling.
   const [sheet] = useSwipe({ way: "down", onSwipe: close, enabled: mobile && !!editor, slideOut: true, handle: "[data-sheet-header]" });
+  useBackButton(mobile && !!editor, close);
   return (
     <Dialog.Root open={!!editor} onOpenChange={(o) => !o && close()}>
       <Dialog.Portal>
