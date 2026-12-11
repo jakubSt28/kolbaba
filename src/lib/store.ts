@@ -123,6 +123,8 @@ export interface MailState {
   user: { id: string; email: string; name: string; avatarUrl: string | null; googleEmail?: string | null; admin?: boolean; since?: number } | null;
   /** Live mode: server-side search hits for `query` (null = no search running). */
   searchIds: string[] | null;
+  /** Live mode: the server is searching for what's in the box (or will, once typing pauses). */
+  searching: boolean;
   /** Searching the providers for mail not imported yet (see searchOlder). */
   searchingOlder: boolean;
   /** "Search older mail too": what the providers find for the current query comes in, then the search runs again. */
@@ -158,6 +160,8 @@ export interface MailState {
   openThreadById: (id: string, opts?: { newTab?: boolean }) => Promise<void>;
   /** The address book (src/server/contacts.ts), loaded when it's opened. */
   contacts: Contact[];
+  /** The address book has been asked for (an answer or a failure): until then, an empty one isn't empty yet. */
+  contactsLoaded: boolean;
   loadContacts: () => Promise<void>;
   openContact: (id: string) => void;
   /** "Show contact" for an address in an email: its contact, made now if there's none. */
@@ -986,18 +990,20 @@ export const useMail = create<MailState>()(
         const seq = ++searchSeq;
         const { scope, folder } = get();
         // In Files, Contacts and Newsletters the search box searches those.
-        if (!serverSearchable(query) || folder === "files" || folder === "contacts" || folder === "lists") return set({ searchIds: null });
+        if (!serverSearchable(query) || folder === "files" || folder === "contacts" || folder === "lists") return set({ searchIds: null, searching: false });
+        set({ searching: true });
         try {
           const since = Date.now();
           const { threads } = await fetchThreads({ scope, folder, query: searchFrom(query, folder) });
+          // Newer words in the box: their search is on its way, so this one still searches.
           if (seq !== searchSeq || get().query.trim() !== query.trim()) return;
           set((s) => {
             const merged = { ...s.threads };
             mergeIn(merged, threads, since);
-            return { threads: merged, searchIds: threads.map((t) => t.id) };
+            return { threads: merged, searchIds: threads.map((t) => t.id), searching: false };
           });
         } catch {
-          if (seq === searchSeq) set({ searchIds: null });
+          if (seq === searchSeq) set({ searchIds: null, searching: false });
         }
       };
       let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1331,6 +1337,7 @@ export const useMail = create<MailState>()(
         ready: !LIVE,
         user: null,
         searchIds: null,
+        searching: false,
         searchingOlder: false,
         searchOlder: async () => {
           const { query, scope } = get();
@@ -1551,10 +1558,11 @@ export const useMail = create<MailState>()(
         },
 
         contacts: [],
+        contactsLoaded: !LIVE,
         loadContacts: async () => {
           if (!LIVE) return;
           const contacts = await api.get<Contact[]>("/api/people").catch(() => null);
-          if (contacts) set({ contacts });
+          set(contacts ? { contacts, contactsLoaded: true } : { contactsLoaded: true });
         },
         openContact: (id) => {
           const s = get();
@@ -1715,7 +1723,9 @@ export const useMail = create<MailState>()(
           clearTimeout(searchTimer);
           // Too short for the server: drop what an older search found (and any answer still on its way) right away.
           if (!serverSearchable(query)) return void runSearch(query);
-          // Asked once typing pauses, not for every letter.
+          // Asked once typing pauses, not for every letter. The box shows it's searching from the first letter on.
+          const folder = get().folder;
+          if (folder !== "files" && folder !== "contacts" && folder !== "lists") set({ searching: true });
           searchTimer = setTimeout(() => void runSearch(query), 350);
         },
         toggleUnreadOnly: () => set((s) => ({ unreadOnly: !s.unreadOnly })),

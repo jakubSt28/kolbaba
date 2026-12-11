@@ -81,6 +81,7 @@ export const lists: Dictionary = {
   Unread: "Nepřečtené",
   "Search {folder}": "Hledat: {folder}",
   "Search all mail": "Hledat v celé poště",
+  "Searching…": "Hledám…",
 
   // Message list: selection and row actions
   "{n} selected": "Vybráno: {n}",

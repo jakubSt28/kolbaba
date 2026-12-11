@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Menu, RefreshCw, Search } from "lucide-react";
+import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, LoaderCircle, Menu, RefreshCw, Search } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
 import { addDays, formatTitle, sameDay, visibleDays } from "@/lib/calendar/dates";
 import { useCalendar, visibleEvents, withPreview } from "@/lib/calendar/store";
@@ -102,7 +102,7 @@ function useCalendarShortcuts(enabled: boolean) {
 /** The calendar in the big pane (the sidebar holds the small month and the list of calendars). */
 export function CalendarMain() {
   const { view, anchor, days, events, calendars, ready } = useCalendarView();
-  const syncing = useCalendar((s) => s.syncing);
+  const syncing = useCalendar((s) => s.syncing || s.fetching);
   const { step, goToday, setView, refresh, openSearch } = useCalendar.getState();
   const mode = useCalendar((s) => s.mode);
   useCalendarShortcuts(mode === "calendar");
@@ -204,6 +204,7 @@ export function MobileCalendar() {
   const { view, anchor, days, events, calendars, ready } = useCalendarView();
   const { step, goToday, setView, newEvent, openSearch } = useCalendar.getState();
   const searching = useCalendar((s) => !!s.search);
+  const fetching = useCalendar((s) => s.fetching);
   const setDrawerOpen = useMail((s) => s.setDrawerOpen);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const today = days.some((d) => sameDay(d, new Date()));
@@ -217,6 +218,8 @@ export function MobileCalendar() {
           <Menu size={19} />
         </button>
         <span className="flex-1" />
+        {/* The days just stepped to are still loading their events: an empty grid isn't a free week yet. */}
+        {fetching && <LoaderCircle size={18} aria-label={t("Loading…")} className="shrink-0 animate-spin text-ink-3" />}
         {!empty && (
           <button aria-label={t("Search events")} onClick={openSearch} className="glass press flex size-10 shrink-0 items-center justify-center rounded-full text-ink">
             <Search size={18} />

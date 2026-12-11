@@ -14,6 +14,7 @@ import { track } from "@/lib/usage";
 import { EDGE } from "@/lib/gestures";
 import { haptic } from "@/lib/haptics";
 import { cn } from "@/lib/utils";
+import { ListSkeleton } from "../skeleton";
 import { menuContentClass, menuItemClass, subTriggerClass } from "../ui";
 import { DatePicker, ListIcon, PriorityFlag, PriorityMenu, TaskCheck, type DueValue } from "./task-bits";
 
@@ -113,7 +114,8 @@ export function TaskList({ mobile }: { mobile?: boolean }) {
   const moreCompleted = useTasks((s) => s.moreCompleted && s.view === "completed");
   const loadingMore = useTasks((s) => s.loadingMore);
   const adds = view !== "completed" && view !== "trash";
-  const empty = ready && !sections.some((s) => s.tasks.length);
+  const none = !sections.some((s) => s.tasks.length);
+  const empty = ready && none;
   const scroller = useRef<HTMLDivElement>(null);
   const overdue = sections[0]?.key === "overdue" ? sections[0].tasks.length : 0;
   const placed = useRef<string | null>(null);
@@ -158,7 +160,7 @@ export function TaskList({ mobile }: { mobile?: boolean }) {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) useTaskDrag.setState({ over: null });
         }}
       >
-        {empty ? <Empty view={view} /> : sections.map((s) => <Section key={s.key} section={s} mobile={mobile} />)}
+        {!ready && none ? <ListSkeleton shape="task" rows={6} /> : empty ? <Empty view={view} /> : sections.map((s) => <Section key={s.key} section={s} mobile={mobile} />)}
         {moreCompleted && (
           <div className="flex justify-center py-3">
             <button

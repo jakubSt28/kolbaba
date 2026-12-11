@@ -10,6 +10,7 @@ import type { Contact, ContactDetail } from "@/lib/types";
 import { useNow } from "@/lib/use-now";
 import { cn, formatListTime } from "@/lib/utils";
 import { confirmAction } from "./confirm";
+import { ListSkeleton } from "./skeleton";
 import { Toggle } from "./settings";
 import { Avatar, MailboxBadge, menuContentClass, menuItemClass } from "./ui";
 
@@ -35,6 +36,7 @@ const matches = (c: Contact, q: string) => `${c.name} ${c.emails.join(" ")} ${c.
 
 export function ContactsList({ mobile = false }: { mobile?: boolean }) {
   const contacts = useMail((s) => s.contacts);
+  const loaded = useMail((s) => s.contactsLoaded);
   const query = useMail((s) => s.query.trim().toLowerCase());
   const openId = useMail((s) => {
     const tab = s.tabs.find((x) => x.id === s.activeTabId);
@@ -72,7 +74,9 @@ export function ContactsList({ mobile = false }: { mobile?: boolean }) {
           </button>
         )}
       </div>
-      {groups.length === 0 ? (
+      {groups.length === 0 && !loaded ? (
+        <ListSkeleton shape="person" mobile={mobile} />
+      ) : groups.length === 0 ? (
         <div className="px-6 py-16 text-center">
           <div className="text-[15px] font-semibold">{query ? t("No results") : t("No contacts yet")}</div>
           <div className="mt-1 text-[13px] text-ink-3">

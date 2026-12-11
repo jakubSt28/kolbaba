@@ -49,11 +49,12 @@ import {
 import { intlLocale, t, tk, tn } from "@/lib/i18n";
 import { api, LIVE } from "@/lib/live";
 import { TRIAL_DAYS } from "@/lib/plus";
-import { inFolder, threadCounterpart, useMail } from "@/lib/store";
+import { inFolder, threadCounterpart, useListSettled, useMail } from "@/lib/store";
 import type { Insight } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useNow } from "@/lib/use-now";
 import { PlusNotice } from "./plus";
+import { CardsSkeleton } from "./skeleton";
 import { Avatar, spring, Tooltip } from "./ui";
 
 const DAY = 86_400_000;
@@ -91,6 +92,7 @@ export function CategoryList({ view, mobile = false }: { view: CategoryView; mob
   const cards = useCategoryCards(view);
   const enabled = useMail((s) => s.smartCategories);
   const replyReminders = useMail((s) => s.replyReminders);
+  const settled = useListSettled();
   const now = useNow();
 
   if (!enabled) return <TurnOn />;
@@ -100,7 +102,8 @@ export function CategoryList({ view, mobile = false }: { view: CategoryView; mob
       <div className={cn("flex flex-col gap-1", mobile ? "px-2.5" : "pt-1")}>
         <PlusNotice />
         <Progress />
-        <Empty view={view} />
+        {/* Not loaded yet is not empty: no "No orders yet" until the mail had a chance to arrive. */}
+        {settled ? <Empty view={view} /> : <CardsSkeleton />}
       </div>
     );
 

@@ -64,6 +64,8 @@ interface CalendarState {
   loaded: { from: number; to: number } | null;
   /** The providers are being asked. */
   syncing: boolean;
+  /** Events for days not loaded before are on their way (stepping to another week, say). */
+  fetching: boolean;
   syncedAt: number;
   openEvent: { id: string; rect: Rect } | null;
   editor: EditorState | null;
@@ -165,6 +167,8 @@ function nextSlot(day: Date, now = new Date()) {
 }
 
 let seq = 0;
+/** Which load of days not seen before is the latest: only that one, once done, hides "loading". */
+let fetchSeq = 0;
 let searchSeq = 0;
 let seenSent = false;
 let todayAt = 0;
@@ -261,6 +265,7 @@ export const useCalendar = create<CalendarState>()((set, get) => {
     events: LIVE ? [] : buildMockEvents(),
     loaded: null,
     syncing: false,
+    fetching: false,
     syncedAt: 0,
     openEvent: null,
     editor: null,
@@ -326,12 +331,16 @@ export const useCalendar = create<CalendarState>()((set, get) => {
       const query = { from: new Date(window.from).toISOString(), to: new Date(window.to).toISOString() };
       const mine = ++seq;
       if (!covered) {
+        const latest = ++fetchSeq;
+        set({ fetching: true });
         try {
           const { events } = await api.get<{ events: CalEvent[] }>(`/api/calendar/events?from=${query.from}&to=${query.to}`);
           if (mine !== seq) return;
           set({ events, loaded: window });
         } catch {
           // The sync below says what's wrong.
+        } finally {
+          if (latest === fetchSeq) set({ fetching: false });
         }
       }
       if (!get().calendars.length) return set({ loaded: window, syncedAt: Date.now() });

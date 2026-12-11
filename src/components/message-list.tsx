@@ -89,6 +89,7 @@ import { PullIndicator, usePullToRefresh } from "./pull-to-refresh";
 import { SwipeDraftRow, SwipeRow, useCoarsePointer } from "./swipe-row";
 import { askDeleteForever, askEmptyBin, canDeleteForever } from "./thread-actions";
 import { MoveToFolderContextSub, MoveToFolderMenu } from "./folders";
+import { ListSkeleton } from "./skeleton";
 import { Avatar, ClearSearch, Kbd, MailboxBadge, Tooltip, hueStyle, menuItemClass, spring } from "./ui";
 import { NoMailbox } from "./welcome";
 import { InboxZero } from "./postcard";
@@ -583,12 +584,14 @@ export function MessageList() {
         ) : syncEmpty ? (
           <SyncingState />
         ) : items.length === 0 ? (
-          // Not loaded yet is not empty: nothing, rather than "Archive is empty" until the mail arrives.
-          settled && (
+          // Not loaded yet is not empty: grey rows, rather than "Archive is empty" until the mail arrives.
+          settled ? (
             <>
               <EmptyState />
               <SearchOlder />
             </>
+          ) : (
+            <ListSkeleton />
           )
         ) : (
           groups.map((g) => (
@@ -778,6 +781,7 @@ export function ListHeader({ compact }: { compact?: boolean }) {
   const accounts = useMail((s) => s.accounts);
   const query = useMail((s) => s.query);
   const setQuery = useMail((s) => s.setQuery);
+  const searching = useMail((s) => s.searching);
   const unreadOnly = useMail((s) => s.unreadOnly);
   const toggleUnreadOnly = useMail((s) => s.toggleUnreadOnly);
   const items = useListItems();
@@ -840,7 +844,7 @@ export function ListHeader({ compact }: { compact?: boolean }) {
       )}
       {isBin(folder) && <BinBar folder={folder as "trash" | "spam"} />}
       <label className="group flex h-9 items-center gap-2 rounded-[11px] bg-hover px-3 text-ink-3 transition-shadow focus-within:bg-solid focus-within:shadow-[0_0_0_1px_var(--accent),0_0_0_4px_var(--accent-soft)]">
-        <Search size={15} />
+        {searching ? <LoaderCircle size={15} className="animate-spin" aria-label={t("Searching…")} /> : <Search size={15} />}
         <input
           id="list-search"
           value={query}

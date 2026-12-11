@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronLeft, Menu, Pin, Search, SquarePen } from "lucide-react";
+import { ChevronDown, ChevronLeft, LoaderCircle, Menu, Pin, Search, SquarePen } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { forwardRef, memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
@@ -52,6 +52,7 @@ import { AddAccountView } from "./add-account";
 import { MailboxPicker, ScopeBadge, useScopeLabel } from "./mailbox-switcher";
 import { PhoneTabBar } from "./phone-tab-bar";
 import { Sidebar } from "./sidebar";
+import { ListSkeleton } from "./skeleton";
 import { ClearSearch, MailboxBadge, spring } from "./ui";
 import { NoMailbox } from "./welcome";
 
@@ -416,7 +417,11 @@ function ListScreen({ onPickMailbox, inView }: { onPickMailbox: () => void; inVi
           </div>
         ) : syncEmpty ? (
           <SyncingState mobile />
-        ) : items.length === 0 && !settled ? null : items.length === 0 && folder === "inbox" && !query && ready ? (
+        ) : items.length === 0 && !settled ? (
+          <div className="px-2.5 pt-2">
+            <ListSkeleton mobile />
+          </div>
+        ) : items.length === 0 && folder === "inbox" && !query && ready ? (
           // Not loaded yet (above) is not empty: no "Inbox zero" until the mail had a chance to arrive.
           <InboxZero where="phone" />
         ) : items.length === 0 ? (
@@ -489,10 +494,11 @@ function ListScreen({ onPickMailbox, inView }: { onPickMailbox: () => void; inVi
 
 /** The search field over the header, with Cancel to close it and clear what was searched for. */
 function MailSearch({ query, setQuery, input, onDone }: { query: string; setQuery: (q: string) => void; input: RefObject<HTMLInputElement | null>; onDone: () => void }) {
+  const searching = useMail((s) => s.searching);
   return (
     <motion.div className="flex min-w-0 flex-1 items-center gap-2" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={spring}>
       <label className="glass flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full pr-3 pl-3.5 text-ink-2">
-        <Search size={17} className="shrink-0" />
+        {searching ? <LoaderCircle size={17} className="shrink-0 animate-spin" aria-label={t("Searching…")} /> : <Search size={17} className="shrink-0" />}
         <input
           ref={input}
           type="search"

@@ -84,6 +84,15 @@ export const RELEASE_NOTES: ReleaseNote[] = [
     ),
   },
   {
+    id: "2026-12-11-loading",
+    date: "2026-12-11",
+    icon: "history",
+    title: tk("You can see when something is still loading"),
+    body: tk(
+      "While the mail list, contacts, tasks or a week in the calendar are still on their way, grey rows or a spinning circle now show in their place instead of an empty screen, and the search box shows while it searches. An email's text no longer waits for the pictures in it.",
+    ),
+  },
+  {
     id: "2026-12-11-pick-several-tasks",
     date: "2026-12-11",
     icon: "tasks",

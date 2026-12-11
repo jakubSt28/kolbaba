@@ -129,6 +129,7 @@ function SandboxedBody({ html, allowRemote }: { html: string; allowRemote: boole
     if (!frame) return;
     let observer: ResizeObserver | undefined;
     let raf = 0;
+    let parsed = 0;
     let unforward = () => {};
     let designed = 0;
     const measure = () => {
@@ -158,15 +159,23 @@ function SandboxedBody({ html, allowRemote }: { html: string; allowRemote: boole
         observer.observe(body);
       }
     };
+    // The email shows once its text is in, not on the frame's load: that waits for every picture, and
+    // pictures inside an email come from the mail server one by one, which can take seconds. Load still
+    // runs it again, as the pictures change the size. The blank page a frame starts with is "complete"
+    // too, but has no <mail-fit>; Safari, or a small email, can be done before this runs.
+    const whenParsed = () => {
+      const d = frame.contentDocument;
+      if (d?.querySelector("mail-fit") && d.readyState !== "loading") onLoad();
+      else parsed = requestAnimationFrame(whenParsed);
+    };
     frame.addEventListener("load", onLoad);
-    // Loaded before this ran: Safari can finish a srcdoc frame first, and a small email can too. The blank
-    // page a frame starts with is "complete" as well, but it has no <mail-fit>.
-    if (frame.contentDocument?.querySelector("mail-fit")) onLoad();
+    whenParsed();
     return () => {
       frame.removeEventListener("load", onLoad);
       unforward();
       observer?.disconnect();
       cancelAnimationFrame(raf);
+      cancelAnimationFrame(parsed);
     };
   }, [doc, rich]);
 
