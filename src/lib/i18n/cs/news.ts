@@ -12,6 +12,9 @@ export const news: Dictionary = {
   "New@@news": "Novinky",
 
   // Release notes
+  "Your AI agent can download attachments of any size": "Tvůj AI agent si stáhne přílohu jakékoli velikosti",
+  "Before, an AI agent could only get attachments up to 4 MB. Now it gets a bigger file through a download link that works for 15 minutes. From a big PDF or text file it still reads the text straight away.":
+    "AI agent si dřív uměl vzít jen přílohy do 4 MB. Větší soubor teď dostane přes odkaz ke stažení, který platí 15 minut. Z velkého PDF nebo textového souboru si text přečte rovnou.",
   "Filter tasks by category, and give a category your own picture": "Filtruj úkoly podle kategorií a dej kategorii vlastní obrázek",
   "Lists of tasks are now categories, all on one level. Click one in the sidebar and Today, the next 7 days or the Inbox show only its tasks; click more to see several, or Show all to see everything again. Each task shows its category's icon at the end of its row. In a category's menu, Change icon picks an emoji or uploads a picture of your own, such as a logo.":
     "Ze seznamů úkolů jsou kategorie, všechny v jedné úrovni. Klikni na kategorii v postranním panelu a Dnes, Příštích 7 dní nebo Příchozí ukážou jen její úkoly. Když klikneš na víc kategorií, uvidíš jich víc najednou, a přes Zobrazit vše se vrátíš ke všemu. U každého úkolu je na konci řádku ikona jeho kategorie. V menu kategorie přes Změnit ikonu vybereš emoji nebo nahraješ vlastní obrázek, třeba logo.",

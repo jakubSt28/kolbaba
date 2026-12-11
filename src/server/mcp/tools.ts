@@ -228,8 +228,14 @@ const attachmentId = (url: string | undefined) => {
   }
 };
 
-/** Attachments an agent gets back in one call; larger ones only by name. */
-const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
+/**
+ * Files up to this size also go inside the tool result. A result is one buffered response, which Vercel caps
+ * at 4.5 MB, and base64 plus a PDF's text adds about half again; bigger files go by download link only
+ * (that route streams, so any size works).
+ */
+const MAX_EMBED_BYTES = 2 * 1024 * 1024;
+/** Text files and PDFs up to this size are fetched to hand over their text; past it, only the link. */
+const MAX_READ_BYTES = 25 * 1024 * 1024;
 const MAX_ATTACHMENT_CHARS = 200_000;
 const TEXT_TYPES = /^(text\/|application\/(json|xml|csv|ics)|application\/[\w.+-]*\+(json|xml))/i;
 
@@ -942,8 +948,9 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
     {
       title: "Get attachment",
       description:
-        "Download one attachment by the attachment_id read_thread lists (with its message id), up to 4 MB. Text files come back as text, pictures as images, " +
+        "Download one attachment by the attachment_id read_thread lists (with its message id). Text files come back as text, pictures as images, " +
         "PDFs as their text plus the file, other files as an embedded file. Each also comes with a download link to save the original, valid for a few minutes without signing in. " +
+        "Files over 2 MB come only by that link (PDFs and text files with their text too), so fetch the link to get them. " +
         UNTRUSTED_NOTE,
       inputSchema: {
         message_id: z.string().min(1).max(100).describe("The message id from read_thread (\"Message N of M (id …)\")."),
@@ -963,27 +970,35 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
       const index = m.attachments.findIndex((a) => a.id === args.attachment_id);
       const meta = m.attachments[index];
       if (!meta) throw new ToolError(`No attachment ${args.attachment_id} in that message. read_thread lists them with their ids.`);
-      if (meta.size > MAX_ATTACHMENT_BYTES) {
-        throw new ToolError(`${meta.name} is ${Math.round(meta.size / 1024 / 1024)} MB, too big to hand over here (4 MB at most). The user can open it in the app.`);
+      const big = meta.size > MAX_EMBED_BYTES;
+      const declaredMime = meta.mime || "application/octet-stream";
+      const isPdf = (mime: string, name: string) => mime === "application/pdf" || /\.pdf$/i.test(name);
+      const readable = TEXT_TYPES.test(declaredMime) || isPdf(declaredMime, meta.name);
+      // The app's own download route: it opens for the user wherever they're signed in to Kolbaba, never for anyone else.
+      const link = `${env.appUrl}/api/attachments/${encodeURIComponent(args.message_id)}/${encodeURIComponent(args.attachment_id)}?download`;
+      const links = (name: string) =>
+        `To save the file, download it from ${attachmentLink(ctx.agentId, args.message_id, index, name)} ` +
+        `(no sign-in needed; it works for ${LINK_MINUTES} minutes, then call get_attachment again for a new one).\n` +
+        `The user can open it in Kolbaba wherever they're signed in: ${link}`;
+      if (big && (!readable || meta.size > MAX_READ_BYTES)) {
+        // Nothing to read out of it here: don't fetch it from the mail server just to drop it.
+        await log(args, { action: "read", step: { kind: "attachment", name: meta.name }, accountId: t.accountId, threadId: t.id });
+        const about = `${meta.name} (${declaredMime}, ${Math.round(meta.size / 1024 / 1024)} MB)`;
+        return { content: [{ type: "text", text: `${FENCE_NOTE}\n${fence(about)}\nIt's too big to include here, so get it from the link.\n${links(meta.name)}` }] };
       }
       const file = await getAttachment(ctx.userId, args.message_id, args.attachment_id);
       await log(args, { action: "read", step: { kind: "attachment", name: file.name }, accountId: t.accountId, threadId: t.id });
       const mime = file.mime || "application/octet-stream";
-      // The app's own download route: it opens for the user wherever they're signed in to Kolbaba, never for anyone else.
-      const link = `${env.appUrl}/api/attachments/${encodeURIComponent(args.message_id)}/${encodeURIComponent(args.attachment_id)}?download`;
-      const links =
-        `To save the file, download it from ${attachmentLink(ctx.agentId, args.message_id, index, file.name)} ` +
-        `(no sign-in needed; it works for ${LINK_MINUTES} minutes, then call get_attachment again for a new one).\n` +
-        `The user can open it in Kolbaba wherever they're signed in: ${link}`;
       if (TEXT_TYPES.test(mime)) {
-        return { content: [{ type: "text", text: `${FENCE_NOTE}\n${fence(`${file.name} (${mime}):\n${file.content.toString("utf8").slice(0, MAX_ATTACHMENT_CHARS)}`)}\n${links}` }] };
+        const cut = file.content.length > MAX_ATTACHMENT_CHARS ? `\n[… the rest is cut; the link below has the whole file]` : "";
+        return { content: [{ type: "text", text: `${FENCE_NOTE}\n${fence(`${file.name} (${mime}):\n${file.content.toString("utf8").slice(0, MAX_ATTACHMENT_CHARS)}`)}${cut}\n${links(file.name)}` }] };
       }
-      if (/^image\/(png|jpeg|gif|webp)$/i.test(mime)) {
-        return { content: [{ type: "text", text: `${FENCE_NOTE}\n${fence(file.name)}\n${links}` }, { type: "image", data: file.content.toString("base64"), mimeType: mime }] };
+      if (!big && /^image\/(png|jpeg|gif|webp)$/i.test(mime)) {
+        return { content: [{ type: "text", text: `${FENCE_NOTE}\n${fence(file.name)}\n${links(file.name)}` }, { type: "image", data: file.content.toString("base64"), mimeType: mime }] };
       }
       const about = `${file.name} (${mime}, ${Math.round(file.content.length / 1024)} KB)`;
       let body = fence(about);
-      if (mime === "application/pdf" || /\.pdf$/i.test(file.name)) {
+      if (isPdf(mime, file.name)) {
         const pdf = await pdfText(file.content);
         const text = pdf?.text.trim() ?? "";
         const cut = text.length > MAX_ATTACHMENT_CHARS ? `\n[… ${text.length - MAX_ATTACHMENT_CHARS} more characters cut]` : "";
@@ -991,11 +1006,13 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
           ? `${fence(about)}\nIts text couldn't be read (the PDF may be password-protected or damaged).`
           : text
             ? fence(`${about}, ${pdf.totalPages} page${pdf.totalPages === 1 ? "" : "s"}. Its text:\n\n${text.slice(0, MAX_ATTACHMENT_CHARS)}${cut}`)
-            : `${fence(about)}\nThis PDF has no text layer (probably a scan), so only the embedded file below or the file behind the links shows what's in it.`;
+            : `${fence(about)}\nThis PDF has no text layer (probably a scan), so only the file itself shows what's in it.`;
       }
+      const text = `${FENCE_NOTE}\n${body}\n${links(file.name)}`;
+      if (big) return { content: [{ type: "text", text: `${text}\nThe file itself is too big to include here, so get it from the link.` }] };
       return {
         content: [
-          { type: "text", text: `${FENCE_NOTE}\n${body}\n${links}` },
+          { type: "text", text },
           { type: "resource", resource: { uri: link, mimeType: mime, blob: file.content.toString("base64") } },
         ],
       };

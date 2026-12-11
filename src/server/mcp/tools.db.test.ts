@@ -373,6 +373,39 @@ describe("MCP over Streamable HTTP (SDK client)", () => {
     expect(text(await get("att/3"))).toContain("couldn't be read");
   });
 
+  it("hands big attachments over by download link instead of inside the result", async () => {
+    const { call, invoice } = await setup("read");
+    const [m] = await db().select().from(schema.messages).where(eq(schema.messages.threadId, invoice.id));
+    const MB = 1024 * 1024;
+    const files = [
+      { id: "att/1", name: "video.mp4", size: 40 * MB, mime: "video/mp4" },
+      { id: "att/2", name: "katalog.pdf", size: 3 * MB, mime: "application/pdf" },
+      { id: "att/3", name: "fotka.jpg", size: 3 * MB, mime: "image/jpeg" },
+    ];
+    await db().update(schema.messages).set({ attachments: files }).where(eq(schema.messages.id, m.id));
+    const katalog = pdf(["Katalog 2026"]);
+    adapter.fetchAttachment.mockImplementation(async (_ref: unknown, id: string) => ({ name: "", mime: "", content: id === "att/2" ? katalog : Buffer.alloc(16) }));
+    const get = async (id: string) => (await call("get_attachment", { message_id: m.id, attachment_id: id })) as CallToolResult;
+
+    // A big file nothing can be read out of isn't even fetched from the mail server.
+    const video = await get("att/1");
+    expect(video.isError).toBeFalsy();
+    expect(video.content).toHaveLength(1);
+    expect(text(video)).toContain("video.mp4 (video/mp4, 40 MB)");
+    expect(text(video)).toMatch(new RegExp(`download it from ${ORIGIN}/api/attachment-links/[^/]+/video.mp4 `));
+    expect(adapter.fetchAttachment).not.toHaveBeenCalled();
+
+    // A big PDF still gives its text, just not the file inside the result.
+    const pdfOut = await get("att/2");
+    expect(pdfOut.content).toHaveLength(1);
+    expect(text(pdfOut)).toContain("Katalog 2026");
+    expect(text(pdfOut)).toContain("too big to include here");
+
+    const photo = await get("att/3");
+    expect(photo.content).toHaveLength(1);
+    expect(text(photo)).toContain("/api/attachment-links/");
+  });
+
   it("gives a download link that works without signing in, for a few minutes, while the agent has access", async () => {
     const { call, invoice, agent, shared } = await setup("read");
     const [m] = await db().select().from(schema.messages).where(eq(schema.messages.threadId, invoice.id));

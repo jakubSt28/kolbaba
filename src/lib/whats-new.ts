@@ -66,6 +66,15 @@ export type NewsAction =
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: "2026-12-11-agent-big-attachments",
+    date: "2026-12-11",
+    icon: "agents",
+    title: tk("Your AI agent can download attachments of any size"),
+    body: tk(
+      "Before, an AI agent could only get attachments up to 4 MB. Now it gets a bigger file through a download link that works for 15 minutes. From a big PDF or text file it still reads the text straight away.",
+    ),
+  },
+  {
     id: "2026-12-10-task-list-filter",
     date: "2026-12-10",
     icon: "tasks",
