@@ -143,6 +143,8 @@ export function MailApp() {
   const mode = useCalendar((s) => s.mode);
   const calendar = mode === "calendar";
   const tasks = mode === "tasks";
+  // Tasks picked on a computer: their bar sits at the bottom of the list, so a note waits above it.
+  const tasksPicked = useTasks((s) => s.checked.length > 0);
   const away = mode !== "mail";
   useShortcuts(!isMobile && !away);
 
@@ -327,7 +329,7 @@ export function MailApp() {
                   <>
                     <section className="panel relative min-w-0 flex-1 overflow-hidden rounded-[18px]">
                       <TasksMain />
-                      <Toaster className="absolute bottom-6" />
+                      <Toaster className={cn("absolute", tasksPicked ? "bottom-[64px]" : "bottom-6")} />
                     </section>
                     <main className="panel relative w-[380px] shrink-0 overflow-hidden rounded-[18px] xl:w-[460px]">
                       <TasksDetailsPane />

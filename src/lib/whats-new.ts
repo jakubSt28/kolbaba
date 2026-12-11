@@ -66,6 +66,16 @@ export type NewsAction =
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: "2026-12-11-pick-several-tasks",
+    date: "2026-12-11",
+    icon: "tasks",
+    title: tk("Pick several tasks and change them all at once"),
+    body: tk(
+      "On a computer, ⌘-click tasks (Ctrl-click on Windows) to pick them one by one, or Shift-click to pick every task between two. ⌘A picks all the tasks on screen. The bar at the bottom then gives them a date, a priority or a category, marks them done or deletes them. A right-click on one of them does the same, and you can drag them onto a category in the sidebar. A link in a task's description now opens with a click, too.",
+    ),
+    action: "tasks",
+  },
+  {
     id: "2026-12-11-agent-big-attachments",
     date: "2026-12-11",
     icon: "agents",

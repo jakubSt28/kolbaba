@@ -5,9 +5,9 @@ import { animate, motion, useMotionValue, useMotionValueEvent, useTransform } fr
 import { ContextMenu } from "radix-ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { create } from "zustand";
-import { t } from "@/lib/i18n";
+import { t, tn } from "@/lib/i18n";
 import { dayFrom, dropPlace, droppedInto, dueLabel, isOverdue, parseQuickAdd, priorityLabel, sectionsOf, type TaskSection } from "@/lib/tasks/logic";
-import { canReorder, categoriesOf, isFolded, sortOf, useTasks } from "@/lib/tasks/store";
+import { canReorder, categoriesOf, isFolded, pickedWith, sortOf, useTasks, type BulkPatch } from "@/lib/tasks/store";
 import { PRIORITIES, TRASH_DAYS, type Priority, type Task, type TaskView } from "@/lib/tasks/types";
 import { useNow } from "@/lib/use-now";
 import { track } from "@/lib/usage";
@@ -76,6 +76,21 @@ export function FilterChips({ className }: { className?: string }) {
       )}
     </div>
   );
+}
+
+/** The tasks on screen from top to bottom, folded sections left out: what J and K step through and a Shift-click picks across. */
+export function shownIds() {
+  const s = useTasks.getState();
+  return sectionsOf(s.tasks, s.view, sortOf(s.sorts, s.view), new Date(), s.filter)
+    .filter((sec) => !isFolded(s.folded, s.view, sec))
+    .flatMap((sec) => sec.tasks.map((x) => x.id));
+}
+
+/** After a change to the picked tasks, only those still on screen stay picked (a new day can take some out of the view). */
+export function keepShown() {
+  const { checked, setChecked } = useTasks.getState();
+  const shown = new Set(shownIds());
+  if (checked.some((id) => !shown.has(id))) setChecked(checked.filter((id) => shown.has(id)));
 }
 
 /** The sections on screen now, as they're drawn. */
@@ -557,8 +572,8 @@ function TaskRow({ task, mobile, line, onDragOver }: { task: Task; mobile?: bool
   const view = useTasks((s) => s.view);
   const selected = useTasks((s) => s.selectedId === task.id);
   const picking = useTasks((s) => !!mobile && s.checked.length > 0);
-  const checked = useTasks((s) => !!mobile && s.checked.includes(task.id));
-  const { select, complete, update, toggleChecked } = useTasks.getState();
+  const checked = useTasks((s) => s.checked.includes(task.id));
+  const { select, complete, update, toggleChecked, check, setChecked } = useTasks.getState();
   const trashed = task.deletedAt !== null;
   const { firedRef, held, handlers: pressHandlers } = useLongPress(task.id, !!mobile, !trashed && view !== "completed");
   const dragging = useTaskDrag((s) => s.id === task.id);
@@ -583,18 +598,33 @@ function TaskRow({ task, mobile, line, onDragOver }: { task: Task; mobile?: bool
       onDragStart={(e) => {
         e.dataTransfer.setData(TASK_DRAG, task.id);
         e.dataTransfer.effectAllowed = "move";
-        select(task.id);
+        const group = pickedWith(task.id);
+        if (group.length > 1) {
+          // Several picked go together (onto a category or a view in the sidebar): a small pill says how many.
+          const ghost = document.createElement("div");
+          ghost.className = "drag-ghost";
+          ghost.textContent = tn(group.length, "{n} task", "{n} tasks");
+          document.body.append(ghost);
+          e.dataTransfer.setDragImage(ghost, 16, 16);
+          setTimeout(() => ghost.remove(), 0);
+        } else select(task.id);
         useTaskDrag.setState({ id: task.id, over: null });
       }}
       onDragEnd={() => useTaskDrag.setState({ id: null, over: null })}
       onDragOver={onDragOver}
-      onClick={() => {
+      onClick={(e) => {
         // The click that ends a long press isn't a tap.
         if (firedRef.current) return void (firedRef.current = false);
-        if (picking) toggleChecked(task.id);
-        else select(task.id);
+        if (picking) return toggleChecked(task.id);
+        // On a computer, as in the mail: Shift picks a range, ⌘/Ctrl one more, a plain click opens the task alone.
+        if (!mobile && e.shiftKey) return check(task.id, "range", shownIds());
+        if (!mobile && (e.metaKey || e.ctrlKey)) return check(task.id, "toggle", shownIds());
+        if (useTasks.getState().checked.length) setChecked([]);
+        select(task.id);
       }}
-      aria-selected={picking ? checked : selected}
+      // Shift-click picks tasks; it shouldn't also select the text between them.
+      onMouseDown={(e) => !mobile && e.shiftKey && e.preventDefault()}
+      aria-selected={picking ? checked : selected || checked}
       className={cn(
         "group/task relative flex cursor-default items-center gap-3 rounded-[10px] pr-3 pl-3 transition-[background-color,scale,box-shadow]",
         mobile ? "h-12 [-webkit-touch-callout:none] select-none" : "h-11",
@@ -618,14 +648,14 @@ function TaskRow({ task, mobile, line, onDragOver }: { task: Task; mobile?: bool
       ) : (
         <TaskCheck task={task} disabled={trashed} onToggle={() => complete(task.id, !done)} />
       )}
-      <div className={cn("flex min-w-0 flex-1 items-center gap-2 self-stretch border-b border-line transition-colors group-hover/task:border-transparent", selected && "border-transparent")}>
+      <div className={cn("flex min-w-0 flex-1 items-center gap-2 self-stretch border-b border-line transition-colors group-hover/task:border-transparent", (selected || checked) && "border-transparent")}>
         {editing !== null ? (
           <TitleInput task={task} caret={editing} onDone={() => setEditing(null)} />
         ) : (
           <span className={cn("min-w-0 flex-1 truncate text-[14px]", done || trashed ? "text-ink-3" : "text-ink", done && "line-through decoration-ink-3/60", !task.title && "text-ink-3 italic")}>
             <span
               // On the computer a click on the words rewrites them right here; the task opens alongside as with any click.
-              onClick={editable ? (e) => setEditing(caretAt(e)) : undefined}
+              onClick={editable ? (e) => !e.shiftKey && !e.metaKey && !e.ctrlKey && setEditing(caretAt(e)) : undefined}
               className={cn(editable && "cursor-text")}
             >
               {task.title || t("(No title)")}
@@ -866,12 +896,40 @@ function TitleInput({ task, caret, onDone }: { task: Task; caret: number; onDone
 
 const iconItem = "flex h-9 flex-1 cursor-pointer items-center justify-center rounded-lg text-ink-2 outline-none data-[highlighted]:bg-accent data-[highlighted]:text-on-accent";
 
-/** A task's quick changes on a right click: its day, its priority, Trash. */
+/** A task's quick changes on a right click: its day, its priority, Trash. On a task that's one of several picked, they change all of them. */
 function TaskContextMenu({ task, children }: { task: Task; children: ReactNode }) {
-  const { update, complete, remove, restore, destroy } = useTasks.getState();
+  const { update, complete, remove, restore, destroy, updateMany, completeMany, removeMany, setChecked } = useTasks.getState();
   const lists = useTasks((s) => s.lists);
+  const group = useTasks((s) => (s.checked.length > 1 && s.checked.includes(task.id) ? s.checked : null));
+  const allDone = useTasks((s) => !!group && group.every((id) => s.tasks.find((x) => x.id === id)?.completedAt != null));
   const now = new Date();
   const trashed = task.deletedAt !== null;
+  // What each choice does: to this task, or to every picked task (and then the picking is over, when they leave the view).
+  const many = (patch: BulkPatch) => {
+    updateMany(group!, patch);
+    keepShown();
+  };
+  const setDue = (due: string | null) => (group ? many({ due, ...(due ? {} : { time: null, repeat: null }) }) : update(task.id, { due }));
+  const setPriority = (priority: Priority) => (group ? many({ priority }) : update(task.id, { priority }));
+  const setList = (listId: string | null) => (group ? many({ listId }) : update(task.id, { listId }));
+  const done = () => {
+    if (!group) return complete(task.id, task.completedAt === null);
+    completeMany(group, !allDone);
+    setChecked([]);
+  };
+  const toTrash = () => {
+    if (!group) return remove(task.id);
+    removeMany(group);
+    setChecked([]);
+  };
+  const back = () => {
+    (group ?? [task.id]).forEach(restore);
+    if (group) setChecked([]);
+  };
+  const forGood = () => {
+    (group ?? [task.id]).forEach(destroy);
+    if (group) setChecked([]);
+  };
   const days: { label: string; icon: ReactNode; due: string | null }[] = [
     { label: t("Today"), icon: <Sun size={17} />, due: dayFrom(now, 0) },
     { label: t("Tomorrow"), icon: <Sunrise size={17} />, due: dayFrom(now, 1) },
@@ -885,19 +943,21 @@ function TaskContextMenu({ task, children }: { task: Task; children: ReactNode }
         <ContextMenu.Content collisionPadding={8} className={cn(menuContentClass, "w-[220px]")}>
           {trashed ? (
             <>
-              <ContextMenu.Item className={menuItemClass} onSelect={() => restore(task.id)}>
+              {group && <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-medium text-ink-3">{tn(group.length, "{n} task", "{n} tasks")}</div>}
+              <ContextMenu.Item className={menuItemClass} onSelect={back}>
                 <ArchiveRestore size={14} /> {t("Restore")}
               </ContextMenu.Item>
-              <ContextMenu.Item className={menuItemClass} onSelect={() => destroy(task.id)}>
+              <ContextMenu.Item className={menuItemClass} onSelect={forGood}>
                 <Trash2 size={14} /> {t("Delete forever")}
               </ContextMenu.Item>
             </>
           ) : (
             <>
+              {group && <div className="px-2.5 pt-1.5 pb-0.5 text-[12px] font-semibold text-ink">{tn(group.length, "{n} task", "{n} tasks")}</div>}
               <div className="px-2.5 pt-1.5 pb-1 text-[11px] font-medium text-ink-3">{t("Date")}</div>
               <div className="flex gap-0.5">
                 {days.map((d) => (
-                  <ContextMenu.Item key={d.label} aria-label={d.label} title={d.label} className={iconItem} onSelect={() => update(task.id, { due: d.due })}>
+                  <ContextMenu.Item key={d.label} aria-label={d.label} title={d.label} className={iconItem} onSelect={() => setDue(d.due)}>
                     {d.icon}
                   </ContextMenu.Item>
                 ))}
@@ -905,11 +965,11 @@ function TaskContextMenu({ task, children }: { task: Task; children: ReactNode }
               <div className="px-2.5 pt-2 pb-1 text-[11px] font-medium text-ink-3">{t("Priority")}</div>
               <div className="flex gap-0.5">
                 {PRIORITIES.map((p) => (
-                  <ContextMenu.Item key={p} aria-label={priorityLabel(p)} title={priorityLabel(p)} className={cn(iconItem, "group relative")} onSelect={() => update(task.id, { priority: p })}>
+                  <ContextMenu.Item key={p} aria-label={priorityLabel(p)} title={priorityLabel(p)} className={cn(iconItem, "group relative")} onSelect={() => setPriority(p)}>
                     <span className="group-data-[highlighted]:[&_.task-flag]:[--c:var(--on-accent)]">
                       <PriorityFlag priority={p} size={16} />
                     </span>
-                    {task.priority === p && <span className="absolute bottom-1 size-1 rounded-full bg-current" />}
+                    {!group && task.priority === p && <span className="absolute bottom-1 size-1 rounded-full bg-current" />}
                   </ContextMenu.Item>
                 ))}
               </div>
@@ -922,15 +982,15 @@ function TaskContextMenu({ task, children }: { task: Task; children: ReactNode }
                   </ContextMenu.SubTrigger>
                   <ContextMenu.Portal>
                     <ContextMenu.SubContent sideOffset={4} collisionPadding={8} className={cn(menuContentClass, "max-h-[60vh] w-[220px] overflow-y-auto")}>
-                      <ListChoices current={task.listId} onPick={(listId) => update(task.id, { listId })} Item={ContextMenu.Item} />
+                      <ListChoices current={group ? undefined : task.listId} onPick={setList} Item={ContextMenu.Item} />
                     </ContextMenu.SubContent>
                   </ContextMenu.Portal>
                 </ContextMenu.Sub>
               )}
-              <ContextMenu.Item className={menuItemClass} onSelect={() => complete(task.id, task.completedAt === null)}>
-                <Check size={14} /> {task.completedAt === null ? t("Mark as done") : t("Mark as not done")}
+              <ContextMenu.Item className={menuItemClass} onSelect={done}>
+                <Check size={14} /> {(group ? !allDone : task.completedAt === null) ? t("Mark as done") : t("Mark as not done")}
               </ContextMenu.Item>
-              <ContextMenu.Item className={menuItemClass} onSelect={() => remove(task.id)}>
+              <ContextMenu.Item className={menuItemClass} onSelect={toTrash}>
                 <Trash2 size={14} /> {t("Delete")}
               </ContextMenu.Item>
             </>
@@ -947,7 +1007,8 @@ export function ListChoices({
   onPick,
   Item,
 }: {
-  current: string | null;
+  /** The task's category; left out for several tasks, when none is ticked. */
+  current?: string | null;
   onPick: (listId: string | null) => void;
   /** The menu's own item (a right-click menu's or a dropdown's). */
   Item: React.ComponentType<{ className?: string; onSelect?: () => void; children?: ReactNode }>;
@@ -956,11 +1017,11 @@ export function ListChoices({
   // would look like a change and the menu would render without end.
   const lists = useTasks((s) => s.lists);
   const categories = useMemo(() => categoriesOf(lists), [lists]);
-  const row = (l: { id: string | null; name: string; emoji: string | null; image: string | null }) => (
+  const row =(l: { id: string | null; name: string; emoji: string | null; image: string | null }) => (
     <Item key={l.id ?? "none"} className={menuItemClass} onSelect={() => onPick(l.id)}>
       <span className="inline-flex w-4 justify-center">{l.id === null ? <CircleSlash size={14} /> : <ListIcon list={l} size={14} />}</span>
       <span className="min-w-0 flex-1 truncate">{l.name}</span>
-      {current === l.id && <Check size={14} />}
+      {current !== undefined && current === l.id && <Check size={14} />}
     </Item>
   );
   return (

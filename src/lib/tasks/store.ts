@@ -30,8 +30,10 @@ interface TasksState {
   filter: string[];
   /** The task open in the details. */
   selectedId: string | null;
-  /** Tasks picked on a phone (a long press), for changing several at once. */
+  /** Tasks picked for changing several at once: a long press on a phone, ⌘/Ctrl- or Shift-click on a computer. */
   checked: string[];
+  /** Where a Shift-click's range starts: the task picked last. */
+  checkAnchor: string | null;
   sorts: Partial<Record<TaskView, TaskSort>>;
   /** Sections folded away or opened, by `view:section`; not here means as they start. */
   folded: Record<string, boolean>;
@@ -49,6 +51,13 @@ interface TasksState {
   select: (id: string | null) => void;
   toggleChecked: (id: string) => void;
   setChecked: (ids: string[]) => void;
+  /**
+   * A click with a key held, as in the mail: ⌘/Ctrl picks one more task or drops it, Shift picks every task
+   * from the one picked last to this one. `order` is the tasks on screen from top to bottom.
+   */
+  check: (id: string, mode: "toggle" | "range", order: string[]) => void;
+  /** The same change to several tasks (a day, a priority, a category): one note to undo it all. */
+  updateMany: (ids: string[], patch: BulkPatch) => void;
   /** Done, or not done again, all at once: one note to undo them all. */
   completeMany: (ids: string[], done: boolean) => void;
   removeMany: (ids: string[]) => void;
@@ -76,6 +85,15 @@ interface TasksState {
   /** A TickTick backup: what came over, or an error's message. */
   importTickTick: (csv: string) => Promise<{ tasks: number; lists: number; skipped: number } | string>;
 }
+
+/** What can change on several tasks at once. */
+export type BulkPatch = Pick<TaskPatch, "due" | "time" | "repeat" | "priority" | "listId">;
+
+/** What a right-click or a drag on a task acts on: every picked task when it's one of several picked, else the task alone. */
+export const pickedWith = (id: string) => {
+  const { checked } = useTasks.getState();
+  return checked.length > 1 && checked.includes(id) ? checked : [id];
+};
 
 const VIEW_KEY = "kolbaba.tasks.view";
 const SORT_KEY = "kolbaba.tasks.sort";
@@ -186,6 +204,7 @@ export const useTasks = create<TasksState>()((set, get) => {
     filter: [],
     selectedId: null,
     checked: [],
+    checkAnchor: null,
     sorts: {},
     folded: {},
     addFocus: 0,
@@ -230,24 +249,55 @@ export const useTasks = create<TasksState>()((set, get) => {
 
     setView: (view) => {
       if (get().view === view) return;
-      set({ view, selectedId: null, checked: [] });
+      set({ view, selectedId: null, checked: [], checkAnchor: null });
       writeJson(VIEW_KEY, view);
     },
     toggleFilter: (id, only) => {
       const now = get().filter;
       const filter = only ? (now.length === 1 && now[0] === id ? [] : [id]) : now.includes(id) ? now.filter((x) => x !== id) : [...now, id];
-      set({ filter, selectedId: null, checked: [] });
+      set({ filter, selectedId: null, checked: [], checkAnchor: null });
       writeJson(FILTER_KEY, filter);
       track("taskFilter");
     },
     clearFilter: () => {
       if (!get().filter.length) return;
-      set({ filter: [], selectedId: null, checked: [] });
+      set({ filter: [], selectedId: null, checked: [], checkAnchor: null });
       writeJson(FILTER_KEY, []);
     },
     select: (selectedId) => set({ selectedId }),
-    toggleChecked: (id) => set((s) => ({ checked: s.checked.includes(id) ? s.checked.filter((x) => x !== id) : [...s.checked, id] })),
-    setChecked: (checked) => set({ checked }),
+    toggleChecked: (id) => set((s) => ({ checked: s.checked.includes(id) ? s.checked.filter((x) => x !== id) : [...s.checked, id], checkAnchor: id })),
+    setChecked: (checked) => set({ checked, checkAnchor: checked.at(-1) ?? null }),
+    check: (id, mode, order) =>
+      set((s) => {
+        // The task open in the details counts as picked: the first ⌘-click adds to it, as in Finder.
+        const open = s.selectedId && order.includes(s.selectedId) ? s.selectedId : null;
+        if (mode === "range") {
+          const anchor = s.checkAnchor ?? open ?? id;
+          const a = order.indexOf(anchor);
+          const b = order.indexOf(id);
+          if (a < 0 || b < 0) return { checked: [id], checkAnchor: id, selectedId: null };
+          return { checked: order.slice(Math.min(a, b), Math.max(a, b) + 1), checkAnchor: anchor, selectedId: null };
+        }
+        const base = s.checked.length ? s.checked : open && open !== id ? [open] : [];
+        return { checked: base.includes(id) ? base.filter((x) => x !== id) : [...base, id], checkAnchor: id, selectedId: null };
+      }),
+    updateMany: (ids, patch) => {
+      const keys = Object.keys(patch) as (keyof BulkPatch)[];
+      const was = get()
+        .tasks.filter((x) => ids.includes(x.id))
+        .map((x) => ({ id: x.id, patch: Object.fromEntries(keys.map((k) => [k, x[k]])) as BulkPatch }));
+      if (!was.length) return;
+      for (const { id } of was) get().update(id, patch);
+      const n = was.length;
+      const list = patch.listId ? get().lists.find((l) => l.id === patch.listId) : null;
+      const note =
+        patch.listId === undefined
+          ? tn(n, "Changed {n} task", "Changed {n} tasks")
+          : list
+            ? tn(n, "Moved {n} task to {list}", "Moved {n} tasks to {list}", { list: list.name })
+            : tn(n, "Took {n} task out of its category", "Took {n} tasks out of their category");
+      toast(note, () => was.forEach((w) => get().update(w.id, w.patch)));
+    },
     completeMany: (ids, done) => {
       const tasks = get().tasks.filter((x) => ids.includes(x.id) && (x.completedAt === null) === done);
       // A repeating task moves on to its next day, and says when that is.

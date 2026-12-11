@@ -8,7 +8,6 @@ import { useCalendar } from "@/lib/calendar/store";
 import { useSwipe } from "@/lib/gestures";
 import { t } from "@/lib/i18n";
 import { LIVE } from "@/lib/live";
-import { sectionsOf } from "@/lib/tasks/logic";
 import { isFolded, sortOf, useTasks } from "@/lib/tasks/store";
 import type { TaskSort, TaskView } from "@/lib/tasks/types";
 import { useMail } from "@/lib/store";
@@ -20,8 +19,8 @@ import { menuContentClass, menuItemClass, Tooltip } from "../ui";
 import { TaskPlusIcon } from "./task-bits";
 import { TaskDetails } from "./task-details";
 import { ListIconPickerHost } from "./list-icon-picker";
-import { FilterChips, TaskList, useSections, useViewTitle } from "./task-list";
-import { TaskSelectionBar, TaskSelectionTop, useChecked } from "./task-selection";
+import { FilterChips, shownIds, TaskList, useSections, useViewTitle } from "./task-list";
+import { TaskSelectionBar, TaskSelectionPill, TaskSelectionTop, useChecked } from "./task-selection";
 import { openTickTickImport, TickTickImportHost } from "./ticktick-import";
 
 /** Loaded when the tasks open, and fresh again on coming back to the window (another device may have changed them). */
@@ -46,15 +45,10 @@ function useTasksData() {
   }, [open]);
 }
 
-/** The tasks on screen from top to bottom, folded sections left out: what J and K step through. */
-function shownIds() {
-  const s = useTasks.getState();
-  return sectionsOf(s.tasks, s.view, sortOf(s.sorts, s.view), new Date(), s.filter)
-    .filter((sec) => !isFolded(s.folded, s.view, sec))
-    .flatMap((sec) => sec.tasks.map((x) => x.id));
-}
-
-/** Single keys, as in the mail: N a new task, J/K to move, X to tick off, Delete to Trash. Keep in step with the Tasks group in shortcuts-help.tsx. */
+/**
+ * Single keys, as in the mail: N a new task, J/K to move, X to tick off, Delete to Trash; with tasks picked, X and
+ * Delete act on all of them, ⌘A picks every task on screen and Escape lets go. Keep in step with shortcuts-help.tsx.
+ */
 function useTasksShortcuts(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
@@ -71,9 +65,28 @@ function useTasksShortcuts(enabled: boolean) {
         e.preventDefault();
         return mail.setSettingsOpen(true);
       }
-      if (mod || e.altKey || mail.paletteOpen || mail.settingsOpen || mail.shortcutsOpen || isTypingTarget(e.target)) return;
+      if (mail.paletteOpen || mail.settingsOpen || mail.shortcutsOpen || isTypingTarget(e.target)) return;
+      if (mod && !e.altKey && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        s.select(null);
+        return s.setChecked(shownIds());
+      }
+      if (mod || e.altKey) return;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       const selected = s.tasks.find((x) => x.id === s.selectedId);
+      // The picked tasks that are on screen: the keys act on all of them.
+      const shown = s.checked.length ? new Set(shownIds()) : null;
+      const picked = shown ? s.checked.filter((id) => shown.has(id)) : [];
+      if (picked.length && key === "Escape") {
+        e.preventDefault();
+        return s.setChecked([]);
+      }
+      if (picked.length && s.view !== "trash" && (key === "x" || key === "Backspace" || key === "Delete")) {
+        e.preventDefault();
+        if (key === "x") s.completeMany(picked, !picked.every((id) => s.tasks.find((x) => x.id === id)?.completedAt != null));
+        else s.removeMany(picked);
+        return s.setChecked([]);
+      }
       if (key === "n" || key === "c") {
         if (s.view === "completed" || s.view === "trash") s.setView("inbox");
         s.focusAdd();
@@ -201,8 +214,9 @@ export function TasksMain() {
         </div>
         <ViewMenus view={view} />
       </header>
-      <div className="min-h-0 flex-1">
+      <div className="relative min-h-0 flex-1">
         <TaskList />
+        <TaskSelectionPill />
       </div>
     </div>
   );

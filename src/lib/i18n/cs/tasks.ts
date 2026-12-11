@@ -119,6 +119,28 @@ export const tasks: Dictionary = {
   "Nothing here from the picked categories": "Z vybraných kategorií tu nic není",
   "Add a task above, or pick other categories in the sidebar.": "Přidej úkol nahoře, nebo v postranním panelu vyber jiné kategorie.",
 
+  // Several tasks at once
+  "{n} tasks": {
+    one: "{n} úkol",
+    few: "{n} úkoly",
+    other: "{n} úkolů",
+  },
+  "Changed {n} tasks": {
+    one: "Změněn {n} úkol",
+    few: "Změněny {n} úkoly",
+    other: "Změněno {n} úkolů",
+  },
+  "Moved {n} tasks to {list}": {
+    one: "{n} úkol přesunut do kategorie {list}",
+    few: "{n} úkoly přesunuty do kategorie {list}",
+    other: "{n} úkolů přesunuto do kategorie {list}",
+  },
+  "Took {n} tasks out of their category": {
+    one: "{n} úkol je teď bez kategorie",
+    few: "{n} úkoly jsou teď bez kategorie",
+    other: "{n} úkolů je teď bez kategorie",
+  },
+
   // A list's icon
   "Change icon": "Změnit ikonu",
   "Or type any emoji": "Nebo napiš jakýkoli emoji",

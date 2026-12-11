@@ -6,7 +6,7 @@ import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { t } from "@/lib/i18n";
 import { dayFrom, listCount, viewCount } from "@/lib/tasks/logic";
-import { categoriesOf, useTasks } from "@/lib/tasks/store";
+import { categoriesOf, pickedWith, useTasks, type BulkPatch } from "@/lib/tasks/store";
 import type { TaskList, TaskPatch, TaskView } from "@/lib/tasks/types";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
@@ -232,7 +232,10 @@ function CategoryRow({
         e.preventDefault();
         const id = useTaskDrag.getState().id!;
         useTaskDrag.setState({ id: null, over: null });
-        useTasks.getState().update(id, { listId: list.id });
+        // A task that's one of several picked takes the others along.
+        const ids = pickedWith(id);
+        if (ids.length > 1) useTasks.getState().updateMany(ids, { listId: list.id });
+        else useTasks.getState().update(id, { listId: list.id });
       }}
     >
       {over && <div className="pointer-events-none absolute inset-0 rounded-[10px] bg-accent-soft shadow-[inset_0_0_0_1.5px_var(--accent)]" />}
@@ -401,7 +404,14 @@ function ViewRow({
         const id = useTaskDrag.getState().id!;
         useTaskDrag.setState({ id: null, over: null });
         const tasks = useTasks.getState();
-        if (dropTo.deleted) tasks.remove(id);
+        // A task that's one of several picked takes the others along.
+        const ids = pickedWith(id);
+        if (ids.length > 1) {
+          if (dropTo.deleted) tasks.removeMany(ids);
+          else if (dropTo.completed) tasks.completeMany(ids, true);
+          else tasks.updateMany(ids, dropTo as BulkPatch);
+          if (dropTo.deleted || dropTo.completed) tasks.setChecked([]);
+        } else if (dropTo.deleted) tasks.remove(id);
         else if (dropTo.completed) tasks.complete(id, true);
         else tasks.update(id, dropTo);
       }}

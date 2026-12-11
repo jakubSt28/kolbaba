@@ -3,6 +3,7 @@
 import { TaskItem, TaskList as TaskListExtension } from "@tiptap/extension-list";
 import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor } from "@tiptap/react";
+import type { EditorView } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 import { ArchiveRestore, CalendarDays, ChevronDown, ChevronLeft, CircleSlash, Ellipsis, MousePointerClick, Repeat, Trash2 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
@@ -211,6 +212,21 @@ function Title({ task, readOnly, onEnter }: { task: Task; readOnly: boolean; onE
   );
 }
 
+/**
+ * A click on a link in the description opens it, with ⌘ or without: in a new tab, and from the installed app in the
+ * device's own browser. Only web links, and without a way back to this window (noopener). Not while the text can't be
+ * edited: there the link opens by itself, as any link does.
+ */
+function openLink(view: EditorView, e: MouseEvent) {
+  if (e.button !== 0 || !view.editable) return false;
+  const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+  if (!a || !view.dom.contains(a) || !/^https?:$/.test(a.protocol)) return false;
+  // The browser's own way (Safari's ⌘-click in editable text) would open it a second time.
+  e.preventDefault();
+  window.open(a.href, "_blank", "noopener,noreferrer");
+  return true;
+}
+
 /** The description: the same editor as an email, with / for headings, lists and to-dos. Saved as it's written. */
 function Notes({ task, readOnly, focusRef }: { task: Task; readOnly: boolean; focusRef: React.RefObject<{ focus: () => void } | null> }) {
   const box = useRef<HTMLDivElement>(null);
@@ -245,7 +261,7 @@ function Notes({ task, readOnly, focusRef }: { task: Task; readOnly: boolean; fo
     ],
     content: task.notes,
     onMount: settle,
-    editorProps: { attributes: { class: "editor-root min-h-[160px] outline-none", spellcheck: "true" } },
+    editorProps: { attributes: { class: "editor-root min-h-[160px] outline-none", spellcheck: "true" }, handleDOMEvents: { click: openLink } },
     onUpdate: ({ editor }) => {
       pending.current = editor.isEmpty ? "" : editor.getHTML();
       if (!counted.current) {
@@ -272,7 +288,7 @@ function Notes({ task, readOnly, focusRef }: { task: Task; readOnly: boolean; fo
   }, [flush]);
 
   return (
-    <div ref={box} className="editor group/editor relative mt-3 text-[14.5px]">
+    <div ref={box} className="editor group/editor relative mt-3 text-[14.5px] [&_.ProseMirror_a]:cursor-pointer">
       {editor && !readOnly && <BlockGutter editor={editor} containerRef={box} />}
       <EditorContent editor={editor} />
       {editor && !readOnly && <FormatBubble editor={editor} snippets={false} />}

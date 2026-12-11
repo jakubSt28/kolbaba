@@ -83,7 +83,7 @@ export function PriorityFlag({ priority, size = 15 }: { priority: Priority; size
   return <Flag size={size} data-p={priority} className="task-flag shrink-0" strokeWidth={1.9} />;
 }
 
-export function PriorityMenu({ value, onChange, children, align = "end" }: { value: Priority; onChange: (p: Priority) => void; children: ReactNode; align?: "start" | "end" }) {
+export function PriorityMenu({ value, onChange, children, align = "end" }: { /** null: several tasks, none ticked. */ value: Priority | null; onChange: (p: Priority) => void; children: ReactNode; align?: "start" | "end" }) {
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild>{children}</DropdownMenu.Trigger>

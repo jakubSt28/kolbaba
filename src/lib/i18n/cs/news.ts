@@ -12,6 +12,9 @@ export const news: Dictionary = {
   "New@@news": "Novinky",
 
   // Release notes
+  "Pick several tasks and change them all at once": "Vyber víc úkolů a změň je všechny najednou",
+  "On a computer, ⌘-click tasks (Ctrl-click on Windows) to pick them one by one, or Shift-click to pick every task between two. ⌘A picks all the tasks on screen. The bar at the bottom then gives them a date, a priority or a category, marks them done or deletes them. A right-click on one of them does the same, and you can drag them onto a category in the sidebar. A link in a task's description now opens with a click, too.":
+    "Na počítači vybíráš úkoly jeden po druhém kliknutím s ⌘ (na Windows s Ctrl), nebo se Shiftem vybereš všechny úkoly mezi dvěma. ⌘A vybere všechny úkoly na obrazovce. Lišta dole jim pak nastaví datum, prioritu nebo kategorii, označí je jako hotové nebo je smaže. Totéž umí pravé tlačítko na kterémkoli z nich a můžeš je i přetáhnout na kategorii v postranním panelu. A odkaz v popisu úkolu se teď otevře kliknutím.",
   "Your AI agent can download attachments of any size": "Tvůj AI agent si stáhne přílohu jakékoli velikosti",
   "Before, an AI agent could only get attachments up to 4 MB. Now it gets a bigger file through a download link that works for 15 minutes. From a big PDF or text file it still reads the text straight away.":
     "AI agent si dřív uměl vzít jen přílohy do 4 MB. Větší soubor teď dostane přes odkaz ke stažení, který platí 15 minut. Z velkého PDF nebo textového souboru si text přečte rovnou.",
