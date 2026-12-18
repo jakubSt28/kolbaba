@@ -39,3 +39,14 @@ export function logError(tag: string, err: unknown) {
 export function logWarn(tag: string, err: unknown) {
   console.warn(`${tag} ${safeError(err)}`);
 }
+
+/**
+ * Postgres refused or dropped the connection itself (every connection slot taken, starting up, out of
+ * reach), as opposed to a query that failed. Nothing ran, and asking again in a moment usually works.
+ */
+export function dbUnavailable(err: unknown): boolean {
+  const codes = [err, err && typeof err === "object" ? (err as { cause?: unknown }).cause : undefined]
+    .map((e) => (e && typeof e === "object" ? String((e as { code?: unknown }).code ?? "") : ""))
+    .filter(Boolean);
+  return codes.some((code) => code === "53300" || code === "57P03" || code.startsWith("08") || ["CONNECT_TIMEOUT", "CONNECTION_CLOSED", "CONNECTION_ENDED", "CONNECTION_DESTROYED", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT"].includes(code));
+}

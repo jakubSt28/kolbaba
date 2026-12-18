@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { mergeThread, sameData } from "./live";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, mergeThread, sameData } from "./live";
 import type { Thread } from "./types";
 
 const thread = (over: Partial<Thread> = {}): Thread => ({
@@ -43,5 +43,39 @@ describe("sameData", () => {
     expect(sameData([1, { x: 2 }], [1, { x: 2 }])).toBe(true);
     expect(sameData([1, 2], [1, 2, 3])).toBe(false);
     expect(sameData([], {})).toBe(false);
+  });
+});
+
+describe("api requests", () => {
+  const busy = () => new Response(JSON.stringify({ error: "Busy", code: "busy" }), { status: 503, headers: { "content-type": "application/json" } });
+  const ok = () => new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("asks again while the server is busy for a moment", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn().mockResolvedValueOnce(busy()).mockResolvedValueOnce(busy()).mockResolvedValueOnce(ok());
+    vi.stubGlobal("fetch", fetch);
+    const answer = api.get("/api/threads/t1");
+    await vi.runAllTimersAsync();
+    await expect(answer).resolves.toEqual({ ok: true });
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("gives up after a few tries and never repeats a POST", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn().mockImplementation(async () => busy());
+    vi.stubGlobal("fetch", fetch);
+    const get = api.get("/api/bootstrap");
+    const settled = get.catch((err) => err);
+    await vi.runAllTimersAsync();
+    expect(await settled).toMatchObject({ status: 503, code: "busy" });
+    expect(fetch).toHaveBeenCalledTimes(4);
+
+    fetch.mockClear();
+    await expect(api.post("/api/send", {})).rejects.toMatchObject({ code: "busy" });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

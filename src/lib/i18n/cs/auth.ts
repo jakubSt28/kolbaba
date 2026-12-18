@@ -49,6 +49,7 @@ export const auth: Dictionary = {
   // Sign-in notices (also sent by the server)
   "You seem to be offline. Check your connection and try again.": "Vypadá to, že jsi offline. Zkontroluj připojení a zkus to znovu.",
   "Something went wrong on our side": "Na naší straně se něco pokazilo",
+  "Kolbaba is overloaded for a moment. Try again in a few seconds.": "Kolbaba je teď chvíli přetížená. Zkus to za pár vteřin znovu.",
   "This device already has a passkey for {app}. Sign in with it instead.":
     "Tohle zařízení už má přístupový klíč pro aplikaci {app}. Přihlas se raději s ním.",
   "Passkeys don't work on this address. Open the app on its usual domain.":

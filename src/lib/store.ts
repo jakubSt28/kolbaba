@@ -1393,78 +1393,118 @@ export const useMail = create<MailState>()(
           if (cached && !get().ready) {
             set((s) => ({ accounts: cached.accounts, threads: byId(cached.threads), drafts: byId(cached.drafts), ready: true, seenViews: { [viewKey(s.scope, s.folder)]: true } }));
           }
-          try {
-            const boot = await fetchBootstrap();
-            // Another account used this device last: what it left here (cache, unsent emails, its notifications) isn't ours.
-            if (await claimDevice(boot.user.id)) {
-              set({ offline: [], threads: {}, drafts: {}, seenViews: {} });
-              void disablePush().catch(() => {});
+          // Without this answer the app has no mailboxes and no user, so it keeps asking until it gets
+          // one (the server can be busy or out of reach for a while), not only once per launch.
+          let failedToast: string | null = null;
+          let attempt = 0;
+          let retryTimer: ReturnType<typeof setTimeout> | undefined;
+          const start = async (): Promise<boolean> => {
+            try {
+              const boot = await fetchBootstrap();
+              // Another account used this device last: what it left here (cache, unsent emails, its notifications) isn't ours.
+              if (await claimDevice(boot.user.id)) {
+                set({ offline: [], threads: {}, drafts: {}, seenViews: {} });
+                void disablePush().catch(() => {});
+              }
+              const mailboxOrAll = (id: string | undefined) => (boot.accounts.some((a) => a.id === id) ? id! : "all");
+              const openMailbox = mailboxOrAll(boot.settings.openMailbox);
+              set((s) => ({
+                user: boot.user,
+                accounts: boot.accounts,
+                openMailbox,
+                // Picked on another device, or disconnected since: unless someone already switched mailboxes while this loaded.
+                scope: s.scope === s.openMailbox ? openMailbox : mailboxOrAll(s.scope),
+                snippets: boot.snippets ?? [],
+                folders: boot.folders ?? [],
+                npsPrompt: !!boot.askNps,
+                drafts: { ...byId(boot.drafts), ...Object.fromEntries(Object.entries(s.drafts).filter(([id]) => !boot.drafts.some((d) => d.id === id) && s.tabs.some((t) => t.kind === "draft" && t.draftId === id))) },
+                density: boot.settings.density ?? s.density,
+                undoSendSeconds: boot.settings.undoSendSeconds ?? 6,
+                theme: boot.settings.theme ?? s.theme,
+                accent: (boot.settings.accent as Accent | undefined) ?? s.accent,
+                language: boot.settings.language ?? s.language,
+                trackByDefault: boot.settings.trackByDefault ?? false,
+                swipeLeft: boot.settings.swipeLeft ?? s.swipeLeft,
+                swipeRight: boot.settings.swipeRight ?? s.swipeRight,
+                smartCategories: boot.settings.smartCategories ?? false,
+                replyReminders: boot.settings.replyReminders ?? false,
+                screener: boot.settings.screener ?? false,
+                summaries: boot.settings.summaries ?? true,
+                sidebar: boot.settings.sidebar ?? {},
+                // Never seen any: someone who was here before notes existed gets the card once. Someone who
+                // joined after the latest one has nothing new to hear about (and a mailbox to connect first).
+                newsSeen: boot.settings.newsSeen ?? ((boot.user.since ?? 0) >= Date.parse(RELEASE_NOTES[0].date) ? LATEST_NOTE : ""),
+                tried: boot.settings.tried ?? [],
+                tipShownAt: boot.settings.tipShownAt ?? null,
+                loadRemoteImages: boot.settings.loadRemoteImages ?? false,
+                imagesExplained: !!(boot.settings.imagesExplained || boot.settings.loadRemoteImages),
+                stamps: boot.settings.stamps ?? {},
+                stampCounts: boot.settings.stampCounts ?? {},
+                zeroDays: boot.settings.zeroDays ?? [],
+                postcards: boot.settings.postcards ?? {},
+                stampsOn: !boot.settings.stampsOff,
+                stampsSeen: boot.settings.stampsSeen ?? 0,
+                stampShownAt: boot.settings.stampShownAt ?? 0,
+                plus: boot.plus ?? null,
+                billing: !!boot.billing,
+                selfHosted: !!boot.selfHosted,
+                aiAvailable: boot.ai !== false || !boot.selfHosted,
+                quietHours: boot.settings.quietHours ?? s.quietHours,
+                badgeMode: boot.settings.badge ?? "all",
+                codeInNotification: boot.settings.codeInNotification ?? true,
+                bundles: boot.settings.bundles ?? false,
+                awayReplies: awayRepliesOf(boot.settings, boot.accounts.map((a) => a.id)),
+                vips: (boot.vips ?? []).map((e) => e.toLowerCase()),
+              }));
+              void returnFromStripe();
+              void offerPasskey(boot);
+              if (boot.user.since && yearAndADay(boot.user.since)) get().earnStamps(["year-and-a-day"]);
+              // Notifications speak the language the app resolved to ("auto" means this browser's).
+              const locale = resolveLocale(get().language);
+              if (boot.settings.locale !== locale) api.patch("/api/settings", { locale }).catch(() => {});
+              void loadAgents();
+              await get().refresh();
+              // Anything sent without a signal last time goes now.
+              void get().flushOffline();
+              if (failedToast) get().dismissToast(failedToast);
+              return true;
+            } catch (err) {
+              // Nothing on screen yet: say why. With the cached mailbox showing, it just keeps trying.
+              if (!get().ready && !failedToast) failedToast = toast({ message: (err as Error).message, duration: 0 });
+              const status = (err as ApiError).status;
+              if (status === 0 || status === 429 || status >= 500) {
+                clearTimeout(retryTimer);
+                retryTimer = setTimeout(retry, [2, 5, 10, 20][attempt++] * 1000 || 30_000);
+              }
+              return false;
+            } finally {
+              set({ ready: true });
             }
-            const mailboxOrAll = (id: string | undefined) => (boot.accounts.some((a) => a.id === id) ? id! : "all");
-            const openMailbox = mailboxOrAll(boot.settings.openMailbox);
-            set((s) => ({
-              user: boot.user,
-              accounts: boot.accounts,
-              openMailbox,
-              // Picked on another device, or disconnected since: unless someone already switched mailboxes while this loaded.
-              scope: s.scope === s.openMailbox ? openMailbox : mailboxOrAll(s.scope),
-              snippets: boot.snippets ?? [],
-              folders: boot.folders ?? [],
-              npsPrompt: !!boot.askNps,
-              drafts: { ...byId(boot.drafts), ...Object.fromEntries(Object.entries(s.drafts).filter(([id]) => !boot.drafts.some((d) => d.id === id) && s.tabs.some((t) => t.kind === "draft" && t.draftId === id))) },
-              density: boot.settings.density ?? s.density,
-              undoSendSeconds: boot.settings.undoSendSeconds ?? 6,
-              theme: boot.settings.theme ?? s.theme,
-              accent: (boot.settings.accent as Accent | undefined) ?? s.accent,
-              language: boot.settings.language ?? s.language,
-              trackByDefault: boot.settings.trackByDefault ?? false,
-              swipeLeft: boot.settings.swipeLeft ?? s.swipeLeft,
-              swipeRight: boot.settings.swipeRight ?? s.swipeRight,
-              smartCategories: boot.settings.smartCategories ?? false,
-              replyReminders: boot.settings.replyReminders ?? false,
-              screener: boot.settings.screener ?? false,
-              summaries: boot.settings.summaries ?? true,
-              sidebar: boot.settings.sidebar ?? {},
-              // Never seen any: someone who was here before notes existed gets the card once. Someone who
-              // joined after the latest one has nothing new to hear about (and a mailbox to connect first).
-              newsSeen: boot.settings.newsSeen ?? ((boot.user.since ?? 0) >= Date.parse(RELEASE_NOTES[0].date) ? LATEST_NOTE : ""),
-              tried: boot.settings.tried ?? [],
-              tipShownAt: boot.settings.tipShownAt ?? null,
-              loadRemoteImages: boot.settings.loadRemoteImages ?? false,
-              imagesExplained: !!(boot.settings.imagesExplained || boot.settings.loadRemoteImages),
-              stamps: boot.settings.stamps ?? {},
-              stampCounts: boot.settings.stampCounts ?? {},
-              zeroDays: boot.settings.zeroDays ?? [],
-              postcards: boot.settings.postcards ?? {},
-              stampsOn: !boot.settings.stampsOff,
-              stampsSeen: boot.settings.stampsSeen ?? 0,
-              stampShownAt: boot.settings.stampShownAt ?? 0,
-              plus: boot.plus ?? null,
-              billing: !!boot.billing,
-              selfHosted: !!boot.selfHosted,
-              aiAvailable: boot.ai !== false || !boot.selfHosted,
-              quietHours: boot.settings.quietHours ?? s.quietHours,
-              badgeMode: boot.settings.badge ?? "all",
-              codeInNotification: boot.settings.codeInNotification ?? true,
-              bundles: boot.settings.bundles ?? false,
-              awayReplies: awayRepliesOf(boot.settings, boot.accounts.map((a) => a.id)),
-              vips: (boot.vips ?? []).map((e) => e.toLowerCase()),
-            }));
-            void returnFromStripe();
-            void offerPasskey(boot);
-            if (boot.user.since && yearAndADay(boot.user.since)) get().earnStamps(["year-and-a-day"]);
-            // Notifications speak the language the app resolved to ("auto" means this browser's).
-            const locale = resolveLocale(get().language);
-            if (boot.settings.locale !== locale) api.patch("/api/settings", { locale }).catch(() => {});
-            void loadAgents();
-            await get().refresh();
-            // Anything sent without a signal last time goes now.
-            void get().flushOffline();
-          } catch (err) {
-            if (!get().ready) toast({ message: (err as Error).message, duration: 0 });
-          } finally {
-            set({ ready: true });
+          };
+          let running = false;
+          const retry = async () => {
+            if (running) return;
+            if (!get().user) {
+              running = true;
+              clearTimeout(retryTimer);
+              await start();
+              running = false;
+            }
+            // Got the user (what failed after it, a refresh, comes again with the next one anyway).
+            if (get().user) {
+              clearTimeout(retryTimer);
+              window.removeEventListener("online", retry);
+              document.removeEventListener("visibilitychange", retryVisible);
+            }
+          };
+          const retryVisible = () => document.visibilityState === "visible" && void retry();
+          running = true;
+          if (!(await start())) {
+            // Back online or back in the app: right away, not at the next scheduled try.
+            window.addEventListener("online", retry);
+            document.addEventListener("visibilitychange", retryVisible);
           }
+          running = false;
           // The cache is written when the mail changes, not after every toast, tab or keystroke elsewhere.
           useMail.subscribe((s, prev) => {
             if (!s.user || (s.threads === prev.threads && s.drafts === prev.drafts && s.accounts === prev.accounts && s.user === prev.user)) return;

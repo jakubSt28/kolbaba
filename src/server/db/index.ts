@@ -5,12 +5,19 @@ import { env } from "../env";
 import * as schema from "./schema";
 
 /**
- * One pool per process. On Vercel each function instance keeps a small pool; Neon's pooled
- * connection string (…-pooler…) is expected there. The worker gets a slightly bigger pool.
+ * One pool per process. On Vercel each function instance keeps a small pool. The worker gets a
+ * slightly bigger pool.
+ *
+ * On Vercel an idle connection closes after a few seconds. A burst of requests (a phone opening the
+ * app asks for dozens of sender logos at once) starts many function instances, and a connection that
+ * stays open in each of them adds up until Postgres refuses new ones (max_connections), the worker's
+ * included. Opening one again costs a few milliseconds.
  */
 function connect() {
+  const serverless = !!process.env.VERCEL;
   const client = postgres(env.databaseUrl, {
-    max: Number(process.env.DATABASE_POOL_SIZE ?? (process.env.VERCEL ? 3 : 10)),
+    max: Number(process.env.DATABASE_POOL_SIZE ?? (serverless ? 3 : 10)),
+    ...(serverless ? { idle_timeout: 5, max_lifetime: 5 * 60 } : {}),
     // PgBouncer (Neon pooler) in transaction mode doesn't support prepared statements.
     prepare: !/-pooler\./.test(env.databaseUrl),
     onnotice: () => {},

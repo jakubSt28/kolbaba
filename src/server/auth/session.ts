@@ -9,7 +9,7 @@ import { HttpError } from "../http-error";
 import { requestLocale } from "../i18n";
 import { LEGACY_SESSION_COOKIE_NAME, SECURE_COOKIES, SESSION_COOKIE_NAME } from "./cookie-name";
 import { assertSameOrigin } from "./origin";
-import { logError } from "../log";
+import { dbUnavailable, logError } from "../log";
 import { stopSessionPush } from "../push";
 
 export { HttpError };
@@ -169,5 +169,9 @@ export function errorResponse(err: unknown, locale: Locale) {
     return Response.json({ error: translate(locale, err.text, err.vars), code: err.code }, { status: err.status });
   }
   logError("[api]", err);
+  // The database is full or out of reach for a moment: the app asks again by itself (src/lib/live.ts).
+  if (dbUnavailable(err)) {
+    return Response.json({ error: translate(locale, "Kolbaba is overloaded for a moment. Try again in a few seconds."), code: "busy" }, { status: 503, headers: { "retry-after": "2" } });
+  }
   return Response.json({ error: translate(locale, "Something went wrong on our side") }, { status: 500 });
 }

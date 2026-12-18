@@ -29,7 +29,26 @@ export class ApiError extends Error {
   }
 }
 
+/** Waits before asking again when the server is busy for a moment (code "busy", see errorResponse). */
+const BUSY_RETRIES_MS = [700, 2000, 4500];
+
+/**
+ * POST creates or sends, so it's never repeated. The other methods set a state and may be asked again
+ * when the server answered "busy": its database refused the connection, so nothing ran.
+ */
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await requestOnce<T>(method, path, body);
+    } catch (err) {
+      const wait = BUSY_RETRIES_MS[attempt];
+      if (method === "POST" || wait === undefined || !(err instanceof ApiError) || err.code !== "busy") throw err;
+      await new Promise((r) => setTimeout(r, wait + Math.random() * 300));
+    }
+  }
+}
+
+async function requestOnce<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, {
