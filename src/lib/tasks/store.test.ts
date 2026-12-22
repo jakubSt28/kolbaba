@@ -89,6 +89,35 @@ describe("changing several tasks at once", () => {
     expect(byId(d.id).listId).toBe("lst_home");
   });
 
+  it("changes just the day and restores individual schedules after clearing the date", () => {
+    const daily = { ...a, due: "2027-01-03", time: "08:00", repeat: "FREQ=DAILY" };
+    const once = { ...b, due: "2027-01-08", time: "14:30" };
+    useTasks.setState({ tasks: [daily, once, c] });
+    const { updateMany } = useTasks.getState();
+    const ids = [a.id, b.id];
+    updateMany(ids, { due: "2027-01-17" });
+    expect(byId(a.id)).toEqual({ ...daily, due: "2027-01-17" });
+    expect(byId(b.id)).toEqual({ ...once, due: "2027-01-17" });
+    useMail.getState().toasts.at(-1)!.undo!();
+    expect(useTasks.getState().tasks).toEqual([daily, once, c]);
+    updateMany(ids, { due: null });
+    expect(byId(a.id)).toMatchObject({ due: null, time: null, repeat: null });
+    expect(byId(b.id).time).toBeNull();
+    useMail.getState().toasts.at(-1)!.undo!();
+    expect(useTasks.getState().tasks).toEqual([daily, once, c]);
+  });
+
+  it("skips unchanged tasks and does not undo a later edit", () => {
+    const { updateMany } = useTasks.getState();
+    updateMany([a.id, b.id], { priority: 0 });
+    expect(useMail.getState().toasts).toHaveLength(0);
+    updateMany([a.id, b.id], { priority: 2 });
+    const earlier = useMail.getState().toasts.at(-1)!;
+    updateMany([a.id], { priority: 3 });
+    earlier.undo!();
+    expect([byId(a.id).priority, byId(b.id).priority]).toEqual([3, 0]);
+  });
+
   it("gives back each task's own priority on undo", () => {
     useTasks.getState().updateMany([a.id, d.id], { priority: 3 });
     expect([byId(a.id).priority, byId(d.id).priority]).toEqual([3, 3]);

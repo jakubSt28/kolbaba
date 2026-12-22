@@ -199,7 +199,7 @@ export function DatePicker({ value, onChange, children, align = "start" }: { val
   );
 }
 
-function DateSheet({ value, onDone }: { value: DueValue; onDone: (v: DueValue | null) => void }) {
+export function DateSheet({ value, onDone, dayOnly }: { dayOnly?: boolean; value: DueValue; onDone: (v: DueValue | null) => void }) {
   useBackButton(true, () => onDone(null));
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onDone(null)}>
@@ -209,17 +209,17 @@ function DateSheet({ value, onDone }: { value: DueValue; onDone: (v: DueValue | 
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => e.preventDefault()}
           onCloseAutoFocus={(e) => e.preventDefault()}
-          className="sheet keyboard-sheet fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[92dvh] max-w-[440px] overflow-y-auto overscroll-contain rounded-t-[22px] p-3 pb-[max(12px,var(--safe-bottom))]"
+          className="keyboard-sheet fixed inset-x-0 bottom-0 z-50 bg-solid shadow-[var(--shadow-float)] mx-auto max-h-[92dvh] max-w-[440px] overflow-y-auto overscroll-contain rounded-t-[22px] p-3 pb-[max(12px,var(--safe-bottom))]"
         >
           <Dialog.Title className="sr-only">{t("Date")}</Dialog.Title>
-          <DatePanel value={value} onDone={onDone} />
+          <DatePanel value={value} onDone={onDone} dayOnly={dayOnly} />
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-function DatePanel({ value, onDone }: { value: DueValue; onDone: (v: DueValue | null) => void }) {
+function DatePanel({ value, onDone, dayOnly }: { dayOnly?: boolean; value: DueValue; onDone: (v: DueValue | null) => void }) {
   const now = new Date(useNow());
   const [draft, setDraft] = useState<DueValue>(value);
   const [month, setMonth] = useState(() => startOfMonth(value.due ? parseDay(value.due) : now));
@@ -243,7 +243,7 @@ function DatePanel({ value, onDone }: { value: DueValue; onDone: (v: DueValue | 
   return (
     <div
       onKeyDown={(e) => {
-        if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
+        if (draft.due && e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
           e.preventDefault();
           onDone(draft);
         }
@@ -312,49 +312,57 @@ function DatePanel({ value, onDone }: { value: DueValue; onDone: (v: DueValue | 
         })}
       </div>
 
-      <div className="mt-2 border-t border-line pt-2">
-        {timeOpen || draft.time ? (
-          <div className="flex h-9 items-center gap-2.5 px-1.5 pointer-coarse:h-11">
-            {timeLabel}
-            <input
-              type="time"
-              aria-label={t("Time")}
-              autoFocus={!value.time}
-              value={draft.time ?? ""}
-              onChange={(e) => {
-                const time = e.currentTarget.value || null;
-                setDraft((d) => ({ ...d, due: d.due ?? dayFrom(now, 0), time }));
-              }}
-              className="h-8 pointer-coarse:h-11 rounded-[8px] bg-hover px-2 text-[13.5px] max-[899px]:text-[16px] text-ink tabular-nums outline-none focus:shadow-[inset_0_0_0_1px_var(--accent)]"
-            />
-            <button
-              onClick={() => {
-                setTimeOpen(false);
-                setDraft((d) => ({ ...d, time: null }));
-              }}
-              aria-label={t("No time")}
-              className="flex size-7 max-[899px]:size-11 items-center justify-center rounded-[8px] text-ink-3 hover:bg-hover hover:text-ink"
-            >
-              <X size={14} />
-            </button>
+      {dayOnly ? (
+        <p className="mt-2 border-t border-line px-2 pt-2 text-[13px] text-ink-2">
+          {t("Changing the day keeps each task’s time and repeat schedule. Clearing the date removes both.")}
+        </p>
+      ) : (
+        <>
+          <div className="mt-2 border-t border-line pt-2">
+            {timeOpen || draft.time ? (
+              <div className="flex h-9 items-center gap-2.5 px-1.5 pointer-coarse:h-11">
+                {timeLabel}
+                <input
+                  type="time"
+                  aria-label={t("Time")}
+                  autoFocus={!value.time}
+                  value={draft.time ?? ""}
+                  onChange={(e) => {
+                    const time = e.currentTarget.value || null;
+                    setDraft((d) => ({ ...d, due: d.due ?? dayFrom(now, 0), time }));
+                  }}
+                  className="h-8 pointer-coarse:h-11 rounded-[8px] bg-hover px-2 text-[13.5px] max-[899px]:text-[16px] text-ink tabular-nums outline-none focus:shadow-[inset_0_0_0_1px_var(--accent)]"
+                />
+                <button
+                  onClick={() => {
+                    setTimeOpen(false);
+                    setDraft((d) => ({ ...d, time: null }));
+                  }}
+                  aria-label={t("No time")}
+                  className="flex size-7 max-[899px]:size-11 items-center justify-center rounded-[8px] text-ink-3 hover:bg-hover hover:text-ink"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => {
+                  setTimeOpen(true);
+                  setDraft((d) => ({ ...d, ...suggestTaskTime(now, d.due) }));
+                }}
+                aria-label={t("Add time")}
+                className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-1.5 text-left text-[13px] text-accent-text transition-colors hover:bg-hover pointer-coarse:h-11"
+              >
+                {timeLabel}
+                {t("Add")}
+                <ChevronRight size={14} />
+              </button>
+            )}
           </div>
-        ) : (
-          <button
-            onClick={() => {
-              setTimeOpen(true);
-              setDraft((d) => ({ ...d, ...suggestTaskTime(now, d.due) }));
-            }}
-            aria-label={t("Add time")}
-            className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-1.5 text-left text-[13px] text-accent-text transition-colors hover:bg-hover pointer-coarse:h-11"
-          >
-            {timeLabel}
-            {t("Add")}
-            <ChevronRight size={14} />
-          </button>
-        )}
-      </div>
 
-      <RepeatRow draft={draft} onChange={(repeat) => setDraft((d) => ({ ...d, due: d.due ?? dayFrom(now, 0), repeat }))} />
+          <RepeatRow draft={draft} onChange={(repeat) => setDraft((d) => ({ ...d, due: d.due ?? dayFrom(now, 0), repeat }))} />
+        </>
+      )}
 
       <div className="sticky bottom-0 mt-2 grid grid-cols-2 gap-2 bg-solid sm:bg-transparent">
         <button
@@ -364,8 +372,9 @@ function DatePanel({ value, onDone }: { value: DueValue; onDone: (v: DueValue | 
           {t("Clear")}
         </button>
         <button
+          disabled={!draft.due}
           onClick={() => onDone(draft)}
-          className="press h-9 pointer-coarse:h-11 rounded-[10px] bg-accent text-[13.5px] font-medium text-on-accent [--press-scale:0.97] hover:bg-accent-hover"
+          className="press h-9 pointer-coarse:h-11 disabled:opacity-50 rounded-[10px] bg-accent text-[13.5px] font-medium text-on-accent [--press-scale:0.97] hover:bg-accent-hover"
         >
           {t("OK")}
         </button>

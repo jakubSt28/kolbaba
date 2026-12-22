@@ -1,41 +1,56 @@
 "use client";
 
-import { ArchiveRestore, CalendarDays, Check, Flag, Sun, Sunrise, Tag, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, CalendarDays, Check, Flag, Tag, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { DropdownMenu } from "radix-ui";
-import { forwardRef, useState, type ReactNode } from "react";
-import { useShallow } from "zustand/react/shallow";
+import { forwardRef, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useBackButton } from "@/lib/back-button";
 import { useSwipe } from "@/lib/gestures";
 import { t } from "@/lib/i18n";
-import { dayFrom, priorityLabel } from "@/lib/tasks/logic";
-import { useTasks, type BulkPatch } from "@/lib/tasks/store";
+import { priorityLabel } from "@/lib/tasks/logic";
+import { isFolded, useTasks, type BulkPatch } from "@/lib/tasks/store";
 import { PRIORITIES } from "@/lib/tasks/types";
 import { cn } from "@/lib/utils";
 import { menuContentClass, spring, Tooltip } from "../ui";
-import { confirmTaskDeletion, DatePicker, PriorityFlag, PriorityMenu } from "./task-bits";
+import { confirmTaskDeletion, DatePicker, DateSheet, PriorityFlag, PriorityMenu } from "./task-bits";
 import { keepShown, ListChoices, useSections } from "./task-list";
 
-/** The picked tasks that are still on screen. */
-export function useChecked() {
+/** Selection follows the same expanded sections as keyboard navigation. */
+function useSelectableIds() {
   const sections = useSections();
-  return useTasks(useShallow((s) => s.checked.filter((id) => sections.some((x) => x.tasks.some((task) => task.id === id)))));
+  const view = useTasks((s) => s.view);
+  const folded = useTasks((s) => s.folded);
+  return useMemo(() => new Set(sections.flatMap((section) =>
+    isFolded(folded, view, section) ? [] : section.tasks.map((task) => task.id)
+  )), [sections, folded, view]);
+}
+
+export function useChecked() {
+  const shown = useSelectableIds();
+  const checked = useTasks((s) => s.checked);
+  const visible = useMemo(() => checked.filter((id) => shown.has(id)), [checked, shown]);
+  // Don't bring a hidden selection back when the section is expanded again.
+  useEffect(() => {
+    const store = useTasks.getState();
+    if (visible.length !== checked.length && store.checked === checked) store.setChecked(visible);
+  }, [checked, visible]);
+  return visible;
 }
 
 /** In place of the header while tasks are picked: a way out, how many, and all of them at once. */
 export function TaskSelectionTop({ count }: { count: number }) {
-  const sections = useSections();
+  const all = useSelectableIds();
   const setChecked = useTasks((s) => s.setChecked);
-  const all = sections.flatMap((s) => s.tasks.map((x) => x.id));
-  const everything = count >= all.length;
+  const everything = count === all.size;
+  useBackButton(true, () => setChecked([]));
   return (
     <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-[max(14px,env(safe-area-inset-top))] pb-2">
-      <button onClick={() => setChecked([])} className="glass press h-10 rounded-full px-4 text-[15px] font-medium text-accent-text">
-        {t("Cancel")}
+      <button aria-label={t("Cancel")} onClick={() => setChecked([])} className="glass press flex size-11 shrink-0 items-center justify-center rounded-full text-ink">
+        <X size={19} />
       </button>
-      <span className="text-[15px] font-semibold tabular-nums">{t("{n} selected", { n: count })}</span>
-      <button onClick={() => setChecked(everything ? [] : all)} className="glass press h-10 rounded-full px-4 text-[15px] font-medium text-accent-text">
-        {everything ? t("Deselect") : t("Select all")}
+      <span aria-live="polite" className="min-w-0 flex-1 text-[15px] font-semibold tabular-nums">{t("{n} selected", { n: count })}</span>
+      <button disabled={everything} onClick={() => setChecked([...all])} className="glass press h-11 shrink-0 rounded-full px-3 text-[15px] font-medium text-accent-text disabled:text-ink-3">
+        {t("Select all")}
       </button>
     </div>
   );
@@ -48,7 +63,7 @@ export function TaskSelectionBar({ ids }: { ids: string[] }) {
   const view = useTasks((s) => s.view);
   const hasLists = useTasks((s) => s.lists.some((l) => l.kind === "list"));
   const allDone = useTasks((s) => ids.every((id) => s.tasks.find((x) => x.id === id)?.completedAt != null));
-  const { update, completeMany, removeMany, restore, setChecked } = useTasks.getState();
+  const { updateMany, completeMany, removeMany, restore, setChecked } = useTasks.getState();
   const [sheet, setSheet] = useState<SheetKind | null>(null);
 
   const finish = (run: () => void) => {
@@ -56,7 +71,7 @@ export function TaskSelectionBar({ ids }: { ids: string[] }) {
     setSheet(null);
     setChecked([]);
   };
-  const each = (patch: Parameters<typeof update>[1]) => finish(() => ids.forEach((id) => update(id, patch)));
+  const each = (patch: BulkPatch) => finish(() => updateMany(ids, patch));
 
   const actions: { label: string; icon: LucideIcon; run: () => void }[] =
     view === "trash"
@@ -74,14 +89,6 @@ export function TaskSelectionBar({ ids }: { ids: string[] }) {
           { label: t("Delete"), icon: Trash2, run: () => finish(() => removeMany(ids)) },
         ];
 
-  const now = new Date();
-  const days: { label: string; icon: ReactNode; due: string | null }[] = [
-    { label: t("Today"), icon: <Sun size={18} />, due: dayFrom(now, 0) },
-    { label: t("Tomorrow"), icon: <Sunrise size={18} />, due: dayFrom(now, 1) },
-    { label: t("Next week"), icon: <CalendarDays size={18} />, due: dayFrom(now, 7) },
-    { label: t("No date"), icon: <X size={18} />, due: null },
-  ];
-
   return (
     <>
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center px-3 pt-3 pb-[max(14px,var(--safe-bottom))]">
@@ -89,13 +96,13 @@ export function TaskSelectionBar({ ids }: { ids: string[] }) {
           initial={{ y: 24, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={spring}
-          className="action-bar pointer-events-auto flex items-center justify-around gap-1 rounded-[26px] px-2 py-1.5"
+          className="action-bar pointer-events-auto flex w-full max-w-[380px] items-center justify-around rounded-[26px] px-1 py-1.5"
         >
           {actions.map((a) => (
             <button
               key={a.label}
               onClick={a.run}
-              className="press flex h-14 min-w-14 flex-col items-center justify-center gap-0.5 rounded-[18px] px-2 text-ink [--press-scale:0.92] active:bg-hover"
+              className="press flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-[18px] text-ink [--press-scale:0.92] active:bg-hover"
             >
               <a.icon size={20} />
               <span className="text-[10.5px] font-medium text-ink-2">{a.label}</span>
@@ -103,14 +110,14 @@ export function TaskSelectionBar({ ids }: { ids: string[] }) {
           ))}
         </motion.div>
       </div>
-      <Sheet open={sheet !== null} title={sheet === "date" ? t("Date") : sheet === "priority" ? t("Priority") : t("Move to category")} onClose={() => setSheet(null)}>
-        {sheet === "date" &&
-          days.map((d) => (
-            <SheetRow key={d.label} onClick={() => each({ due: d.due, ...(d.due ? {} : { time: null, repeat: null }) })}>
-              <span className="text-ink-2">{d.icon}</span>
-              {d.label}
-            </SheetRow>
-          ))}
+      {sheet === "date" && (
+        <DateSheet
+          dayOnly
+          value={{ due: null, time: null, repeat: null }}
+          onDone={(v) => v ? each({ due: v.due }) : setSheet(null)}
+        />
+      )}
+      <Sheet open={sheet === "priority" || sheet === "list"} title={sheet === "priority" ? t("Priority") : t("Move to category")} onClose={() => setSheet(null)}>
         {sheet === "priority" &&
           PRIORITIES.map((p) => (
             <SheetRow key={p} onClick={() => each({ priority: p })}>
@@ -240,7 +247,7 @@ export function TaskSelectionPill() {
               </>
             ) : (
               <>
-                <DatePicker align="center" value={{ due: null, time: null, repeat: null }} onChange={(v) => change({ due: v.due, time: v.due ? v.time : null, repeat: v.due ? v.repeat : null })}>
+                <DatePicker align="center" value={{ due: null, time: null, repeat: null }} onChange={(v) => change({ due: v.due, ...(v.time && { time: v.time }), ...(v.repeat && { repeat: v.repeat }) })}>
                   <PillIcon label={t("Date")}>
                     <CalendarDays size={15} />
                   </PillIcon>

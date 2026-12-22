@@ -5,14 +5,14 @@ import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { EditorView } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
-import { ArchiveRestore, CalendarDays, ChevronDown, ChevronLeft, CircleSlash, Ellipsis, MousePointerClick, Repeat, Trash2 } from "lucide-react";
+import { ArchiveRestore, CalendarDays, Check, ChevronDown, ChevronLeft, CircleSlash, Ellipsis, MousePointerClick, Repeat, Trash2, Undo2 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useCalendar } from "@/lib/calendar/store";
 import { useMail } from "@/lib/store";
 import { linkedConversation } from "@/lib/tasks/mail-link";
 import { intlLocale, t } from "@/lib/i18n";
-import { dayFrom, isOverdue, longDueLabel, priorityLabel } from "@/lib/tasks/logic";
+import { dayFrom, dueLabel, isOverdue, longDueLabel, priorityLabel } from "@/lib/tasks/logic";
 import { ruleLabel } from "@/lib/tasks/repeat";
 import { useTasks } from "@/lib/tasks/store";
 import { TASK_TITLE_LIMIT, TRASH_DAYS, type Task } from "@/lib/tasks/types";
@@ -29,7 +29,7 @@ import { ListChoices } from "./task-list";
 
 const formatDate = (ms: number) => new Intl.DateTimeFormat(intlLocale(), { day: "numeric", month: "long", year: "numeric" }).format(new Date(ms));
 
-/** The open task: ticked off, its day and priority on top; its title, and its description written like a Notion page. */
+/** Keep frequent actions within thumb reach on phones and above the title on desktop. */
 export function TaskDetails({ mobile, onBack }: { mobile?: boolean; onBack?: () => void }) {
   const task = useTasks((s) => s.tasks.find((x) => x.id === s.selectedId));
   if (!task) return mobile ? null : <Nothing />;
@@ -48,11 +48,39 @@ function Nothing() {
 
 function Details({ task, mobile, onBack }: { task: Task; mobile?: boolean; onBack?: () => void }) {
   const now = new Date(useNow());
-  const { update, complete, remove, restore } = useTasks.getState();
+  const { update, updateMany, complete, remove, restore } = useTasks.getState();
   const trashed = task.deletedAt !== null;
   const done = task.completedAt !== null;
   const overdue = isOverdue(task, now);
   const notesRef = useRef<{ focus: () => void } | null>(null);
+
+  const controls = (
+    <>
+      <DatePicker
+        value={{ due: task.due, time: task.time, repeat: task.repeat }}
+        onChange={(v) => mobile ? updateMany([task.id], v) : update(task.id, v)}
+      >
+        <button
+          disabled={trashed}
+          className={cn(
+            "flex h-8 pointer-coarse:h-11 min-w-0 items-center gap-1.5 rounded-[9px] px-2 text-[13.5px] transition-colors hover:bg-hover data-[state=open]:bg-hover disabled:pointer-events-none",
+            !task.due ? "text-ink-3" : done ? "text-ink-2" : overdue ? "text-danger" : task.due === dayFrom(now, 0) ? "text-accent-text" : "text-ink-2",
+          )}
+        >
+          <CalendarDays size={16} className="shrink-0" />
+          <span className={mobile ? "line-clamp-2 text-left leading-4" : "truncate"}>{task.due ? (mobile ? dueLabel(task, now) : longDueLabel(task, now)) : t("Date")}</span>
+          {task.due && task.repeat && <Repeat size={13} aria-label={ruleLabel(task.repeat, task.due)} className="shrink-0" />}
+        </button>
+      </DatePicker>
+      <span className="flex-1" />
+      <PriorityMenu value={task.priority} onChange={(priority) => mobile ? updateMany([task.id], { priority }) : update(task.id, { priority })}>
+        <button disabled={trashed} aria-label={priorityLabel(task.priority)} title={priorityLabel(task.priority)} className="flex size-8 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-[9px] transition-colors hover:bg-hover data-[state=open]:bg-hover disabled:opacity-50">
+          <PriorityFlag priority={task.priority} size={17} />
+        </button>
+      </PriorityMenu>
+    </>
+  );
+  const stamp = done ? t("Completed on {date}", { date: formatDate(task.completedAt!) }) : t("Created on {date}", { date: formatDate(task.createdAt) });
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -62,30 +90,18 @@ function Details({ task, mobile, onBack }: { task: Task; mobile?: boolean; onBac
             <ChevronLeft size={22} />
           </button>
         )}
-        <TaskCheck task={task} size={18} disabled={trashed} onToggle={() => complete(task.id, !done)} />
-        <span className="mx-1 h-4 w-px shrink-0 bg-line" />
-        <DatePicker
-          value={{ due: task.due, time: task.time, repeat: task.repeat }}
-          onChange={(v) => update(task.id, { due: v.due, time: v.due ? v.time : null, repeat: v.due ? v.repeat : null })}
-        >
-          <button
-            disabled={trashed}
-            className={cn(
-              "flex h-8 pointer-coarse:h-11 min-w-0 items-center gap-1.5 rounded-[9px] px-2 text-[13.5px] transition-colors hover:bg-hover data-[state=open]:bg-hover disabled:pointer-events-none",
-              !task.due ? "text-ink-3" : done ? "text-ink-2" : overdue ? "text-danger" : task.due === dayFrom(now, 0) ? "text-accent-text" : "text-ink-2",
-            )}
-          >
-            <CalendarDays size={16} className="shrink-0" />
-            <span className="truncate">{task.due ? longDueLabel(task, now) : t("Date")}</span>
-            {task.due && task.repeat && <Repeat size={13} aria-label={ruleLabel(task.repeat, task.due)} className="shrink-0" />}
-          </button>
-        </DatePicker>
-        <span className="flex-1" />
-        <PriorityMenu value={task.priority} onChange={(p) => update(task.id, { priority: p })}>
-          <button disabled={trashed} aria-label={priorityLabel(task.priority)} title={priorityLabel(task.priority)} className="flex size-8 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-[9px] transition-colors hover:bg-hover data-[state=open]:bg-hover disabled:opacity-50">
-            <PriorityFlag priority={task.priority} size={17} />
-          </button>
-        </PriorityMenu>
+        {mobile ? (
+          <>
+            <ListPicker task={task} disabled={trashed} />
+            <span className="flex-1" />
+          </>
+        ) : (
+          <>
+            <TaskCheck task={task} disabled={trashed} onToggle={() => complete(task.id, !done)} />
+            <span className="mx-1 h-4 w-px shrink-0 bg-line" />
+            {controls}
+          </>
+        )}
         <DropdownMenu.Root modal={false}>
           <DropdownMenu.Trigger aria-label={t("More")} className="flex size-8 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-[9px] text-ink-3 outline-none transition-colors hover:bg-hover hover:text-ink data-[state=open]:bg-hover">
             <Ellipsis size={17} />
@@ -122,22 +138,41 @@ function Details({ task, mobile, onBack }: { task: Task; mobile?: boolean; onBac
         <div className="mx-4 mt-3 flex shrink-0 items-center gap-3 rounded-[12px] bg-hover px-3 py-2.5 text-[13px] text-ink-2">
           <Trash2 size={15} className="shrink-0 text-ink-3" />
           <span className="flex-1">{t("In Trash. It's deleted for good on {date}.", { date: formatDate(task.deletedAt! + TRASH_DAYS * 86_400_000) })}</span>
-          <button onClick={() => restore(task.id)} className="h-7 shrink-0 rounded-[8px] px-2.5 text-[12.5px] font-medium text-accent-text hover:bg-selected">
+          <button onClick={() => restore(task.id)} className="h-7 pointer-coarse:h-11 shrink-0 rounded-[8px] px-2.5 text-[12.5px] font-medium text-accent-text hover:bg-selected">
             {t("Restore")}
           </button>
         </div>
       )}
 
-      <div className={cn("min-h-0 flex-1 overflow-y-auto pt-4 pb-16", mobile ? "px-5" : "pr-6 pl-10")}>
+      <div className={cn("min-h-0 flex-1 overflow-y-auto pt-4", mobile ? "flex flex-col px-5 pb-4 [&>*]:shrink-0" : "pr-6 pb-16 pl-10")}>
         <Title task={task} readOnly={trashed} onEnter={() => notesRef.current?.focus()} />
         <Notes task={task} readOnly={trashed} focusRef={notesRef} />
+        {mobile && <p className="mt-auto pt-8 text-[12px] text-ink-3">{stamp}</p>}
       </div>
 
-      <div className={cn("flex shrink-0 items-center gap-2 border-t border-line py-1.5 pr-5 pl-3 text-[12px] text-ink-3", mobile && "pb-[max(6px,var(--safe-bottom))]")}>
-        <ListPicker task={task} disabled={trashed} />
-        {!mobile && <span className="flex-1" />}
-        <span className={mobile ? "ml-auto max-w-[48%] text-right text-balance" : "truncate"}>{done ? t("Completed on {date}", { date: formatDate(task.completedAt!) }) : t("Created on {date}", { date: formatDate(task.createdAt) })}</span>
-      </div>
+      {mobile ? (
+        !trashed && (
+          <div className="flex shrink-0 items-center gap-1 border-t border-line px-3 pt-2 pb-[max(8px,var(--safe-bottom))]">
+            {controls}
+            <button
+              onClick={() => {
+                complete(task.id, !done);
+                onBack?.();
+              }}
+              className="press flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-accent px-4 text-[14px] font-medium text-on-accent"
+            >
+              {done ? <Undo2 size={17} /> : <Check size={17} />}
+              {done ? t("Not done") : t("Done")}
+            </button>
+          </div>
+        )
+      ) : (
+        <div className="flex shrink-0 items-center gap-2 border-t border-line py-1.5 pr-5 pl-3 text-[12px] text-ink-3">
+          <ListPicker task={task} disabled={trashed} />
+          <span className="flex-1" />
+          <span className="truncate">{stamp}</span>
+        </div>
+      )}
     </div>
   );
 }

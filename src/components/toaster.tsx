@@ -83,9 +83,9 @@ function ToastItem({ toast }: { toast: Toast }) {
       {toast.undo && (
         <button
           onClick={undo}
-          className="press flex h-8 items-center gap-1.5 rounded-full bg-hover px-3 text-[13px] font-medium text-ink [--press-scale:0.93] hover:bg-selected"
+          className="press flex h-8 pointer-coarse:h-11 shrink-0 items-center gap-1.5 rounded-full bg-hover px-3 text-[13px] font-medium text-ink [--press-scale:0.93] hover:bg-selected"
         >
-          <Undo2 size={14} /> {t("Undo")} <Kbd className="hidden sm:inline-flex">Z</Kbd>
+          <Undo2 size={14} /> {t("Undo")} <Kbd className="hidden min-[900px]:inline-flex">Z</Kbd>
         </button>
       )}
       {toast.countdown && (

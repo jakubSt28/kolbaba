@@ -153,6 +153,10 @@ export const tasks: Dictionary = {
   "Add a task above, or pick other categories in the sidebar.": "Přidej úkol nahoře, nebo v postranním panelu vyber jiné kategorie.",
 
   // Several tasks at once
+  "Changing the day keeps each task’s time and repeat schedule. Clearing the date removes both.":
+    "Při změně dne zůstane každému úkolu čas i opakování. Vymazáním data zrušíš obojí.",
+  "Set a date for {title}": "Nastavit datum pro úkol {title}",
+  "Task date · {date}": "Termín · {date}",
   "{n} tasks": {
     one: "{n} úkol",
     few: "{n} úkoly",

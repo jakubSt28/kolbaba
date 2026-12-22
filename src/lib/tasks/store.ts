@@ -551,10 +551,13 @@ export const useTasks = create<TasksState>()((set, get) => {
         const base = s.checked.length ? s.checked : open && open !== id ? [open] : [];
         return { checked: base.includes(id) ? base.filter((x) => x !== id) : [...base, id], checkAnchor: id, selectedId: null };
       }),
-    updateMany: (ids, patch) => {
+    updateMany: (ids, changes) => {
+      // Clearing a day clears both dependent fields on the server. Undo must restore all three.
+      const patch = changes.due === null ? { ...changes, time: null, repeat: null } : changes;
       const keys = Object.keys(patch) as (keyof BulkPatch)[];
+      const picked = new Set(ids);
       const was = get()
-        .tasks.filter((x) => ids.includes(x.id))
+        .tasks.filter((x) => picked.has(x.id) && keys.some((k) => x[k] !== patch[k]))
         .map((x) => ({ id: x.id, patch: Object.fromEntries(keys.map((k) => [k, x[k]])) as BulkPatch }));
       if (!was.length) return;
       for (const { id } of was) get().update(id, patch);
@@ -566,7 +569,17 @@ export const useTasks = create<TasksState>()((set, get) => {
           : list
             ? tn(n, "Moved {n} task to {list}", "Moved {n} tasks to {list}", { list: list.name })
             : tn(n, "Took {n} task out of its category", "Took {n} tasks out of their category");
-      toast(note, () => was.forEach((w) => get().update(w.id, w.patch)));
+      const message = n === 1 && patch.due !== undefined
+        ? t("Task date · {date}", { date: dueLabel({ due: patch.due, time: patch.time ?? null }, new Date()) || t("No date") })
+        : note;
+      toast(message, () => {
+        // A second edit can arrive while the first Undo button is still on screen.
+        const current = new Map(get().tasks.map((task) => [task.id, task]));
+        for (const w of was) {
+          const task = current.get(w.id);
+          if (task && keys.every((k) => task[k] === patch[k])) get().update(w.id, w.patch);
+        }
+      });
     },
     completeMany: (ids, done) => {
       const picked = new Set(ids);

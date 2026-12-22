@@ -2,6 +2,9 @@ import type { Dictionary } from "..";
 
 /** What's new and tips (src/lib/whats-new.ts). */
 export const news: Dictionary = {
+  "Reschedule several tasks on your phone": "Na mobilu přesuneš víc úkolů na libovolný den",
+  "Hold a task, select others and tap Date to pick any day. Each task keeps its time and repeat schedule. Undo the whole change in one tap. In task details, the date, priority and Done button are now at the bottom.":
+    "Podrž úkol, vyber další a přes Datum zvol den v kalendáři. Každému úkolu zůstane jeho čas i opakování. Celou změnu můžeš jedním klepnutím vrátit. V detailu úkolu teď najdeš datum, prioritu a tlačítko Hotovo dole.",
   "Keep words like “tomorrow” in a task title": "Slova jako „zítra“ můžeš nechat v názvu úkolu",
   "When Kolbaba recognizes a date, time or priority at the end of a new task, tap “Keep in title” to save those words as written. Tap “Use suggestion” to apply them again.":
     "Když Kolbaba na konci nového úkolu rozpozná datum, čas nebo prioritu, klepnutím na „Ponechat v názvu“ uložíš celý text. Volbou „Použít návrh“ můžeš rozpoznané údaje znovu nastavit.",

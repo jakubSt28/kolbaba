@@ -665,7 +665,7 @@ function Section({ section, mobile }: { section: TaskSection; mobile?: boolean }
           onClick={() => setFolded(`${view}:${section.key}`, !folded)}
           onDragOver={(e) => onDragOver(e, section.tasks[0]?.id ?? null)}
           aria-expanded={!folded}
-          className="flex h-9 w-full items-center gap-1.5 rounded-[10px] px-2 text-left text-[13px] font-semibold text-ink"
+          className="flex h-9 pointer-coarse:h-11 w-full items-center gap-1.5 rounded-[10px] px-2 text-left text-[13px] font-semibold text-ink"
         >
           <ChevronDown size={14} className={cn("shrink-0 text-ink-3 transition-transform", folded && "-rotate-90")} />
           <span className="truncate">{section.title}</span>
@@ -883,7 +883,7 @@ const TaskRow = memo(function TaskRow({ task, mobile, line, nextId, onDragOver }
   const selected = useTasks((s) => s.selectedId === task.id);
   const picking = useTasks((s) => !!mobile && s.checked.length > 0);
   const checked = useTasks((s) => s.checked.includes(task.id));
-  const { select, complete, update, toggleChecked, check, setChecked } = useTasks.getState();
+  const { select, complete, update, updateMany, toggleChecked, check, setChecked } = useTasks.getState();
   const trashed = task.deletedAt !== null;
   const { firedRef, held, handlers: pressHandlers } = useLongPress(task.id, !!mobile, !trashed && view !== "completed");
   const dragging = useTaskDrag((s) => s.id === task.id);
@@ -983,27 +983,27 @@ const TaskRow = memo(function TaskRow({ task, mobile, line, nextId, onDragOver }
         )}
         {task.notes && <AlignLeft size={13} aria-label={t("Has a description")} className="shrink-0 text-ink-3" />}
         {task.repeat && task.due && !done && <Repeat size={12} aria-label={t("Repeats")} className="shrink-0 text-ink-3" />}
-        {label &&
+        {(label || (mobile && !done && !trashed && !picking)) &&
           (done || trashed || picking ? (
             <span className={cn("shrink-0 text-[12px] whitespace-nowrap tabular-nums", done || trashed ? "text-ink-3" : overdue ? "text-danger" : today ? "text-accent-text" : "text-ink-3")}>{label}</span>
           ) : (
             // The day changes right here, without opening the task. The picker is portalled, but its clicks
             // still bubble through React to the row, which would open the task: they stop at this span.
-            <span className="flex shrink-0 self-stretch" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+            <span className="flex shrink-0 self-stretch" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
               <DatePicker
                 align="end"
                 value={{ due: task.due, time: task.time, repeat: task.repeat }}
-                onChange={(v) => update(task.id, { due: v.due, time: v.due ? v.time : null, repeat: v.due ? v.repeat : null })}
+                onChange={(v) => mobile ? updateMany([task.id], v) : update(task.id, v)}
               >
                 <button
-                  aria-label={t("Change the date: {date}", { date: label })}
+                  aria-label={label ? t("Change the date: {date}", { date: label }) : t("Set a date for {title}", { title: task.title })}
                   className={cn(
                     "-mr-1.5 flex items-center self-center rounded-[7px] px-1.5 text-[12px] whitespace-nowrap tabular-nums transition-colors hover:bg-ink/[0.06] data-[state=open]:bg-ink/[0.06]",
-                    mobile ? "h-9" : "h-7",
+                    mobile ? "h-11 min-w-11 justify-center" : "h-7",
                     overdue ? "text-danger" : today ? "text-accent-text" : "text-ink-3",
                   )}
                 >
-                  {label}
+                  {label || <CalendarDays size={16} />}
                 </button>
               </DatePicker>
             </span>

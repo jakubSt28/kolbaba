@@ -65,6 +65,14 @@ export type NewsAction =
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: "2026-12-22-task-actions",
+    date: "2026-12-22",
+    icon: "tasks",
+    action: "tasks",
+    title: tk("Reschedule several tasks on your phone"),
+    body: tk("Hold a task, select others and tap Date to pick any day. Each task keeps its time and repeat schedule. Undo the whole change in one tap. In task details, the date, priority and Done button are now at the bottom."),
+  },
+  {
     id: "2026-12-22-task-title",
     date: "2026-12-22",
     icon: "tasks",
