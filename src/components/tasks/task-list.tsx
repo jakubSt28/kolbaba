@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 import { confirmAction } from "../confirm";
 import { ListSkeleton } from "../skeleton";
 import { menuContentClass, menuItemClass, subTriggerClass } from "../ui";
-import { confirmTaskDeletion, DatePicker, ListIcon, PriorityFlag, PriorityMenu, TaskCheck } from "./task-bits";
+import { confirmTaskDeletion, DatePicker, ListIcon, PriorityFlag, PriorityMenu, TaskCheck, TextSaveStatus } from "./task-bits";
 
 /** What a dragged task carries (a type of its own, so mail drops ignore it). */
 export const TASK_DRAG = "application/x-kolbaba-task";
@@ -213,6 +213,8 @@ function Empty({ view }: { view: TaskView }) {
 function TaskStatus() {
   const failed = useTasks((s) => s.loadFailed);
   const submissions = useTasks((s) => s.submissions);
+  const textEdits = useTasks((s) => s.textEdits);
+  const selected = useTasks((s) => s.selectedId && s.tasks.some((task) => task.id === s.selectedId) ? s.selectedId : null);
   const last = useTasks((s) => s.lastAdded);
   const { refresh, discard, retry, select } = useTasks.getState();
   const [waiting, setWaiting] = useState(false);
@@ -258,6 +260,7 @@ function TaskStatus() {
           <button className="min-h-11 px-2 font-semibold" onClick={() => void refresh()}>{t("Try again")}</button>
         </div>
       )}
+      {Object.keys(textEdits).map((id) => id !== selected && <TextSaveStatus key={id} id={id} />)}
       {submissions.map(({ task, saving, reason }) => saving && !waiting ? null : (
         <div key={task.id} className="mb-1 flex items-center gap-1 rounded-xl bg-hover pl-3 pr-1">
           <div className="min-w-0 flex-1 py-1.5">
@@ -328,12 +331,12 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
     if (!mobile) requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
   };
 
-  const submit = () => {
+  const submit = (keepTyping = false) => {
     if (!ready) return;
     useTasks.getState().add({ title: parsed.title, ...date, priority, listId: list?.id ?? null });
     if (parsed.due !== undefined || parsed.priority !== undefined) track("taskQuick");
     useTaskDraft.setState({ text: "" }, true);
-    if (mobile) input.current?.blur();
+    if (mobile && !keepTyping) input.current?.blur();
     else input.current?.focus({ preventScroll: true });
   };
 
@@ -359,10 +362,10 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
             if (e.key === "Escape") e.currentTarget.blur();
             if (e.key === "Enter" && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              submit();
+              submit(true);
             }
           }}
-          enterKeyHint="done"
+          enterKeyHint="next"
           placeholder={list ? (view === "inbox" ? t("Add a task to {list}", { list: list.name }) : t("Add a task to {list} for today", { list: list.name })) : view === "inbox" ? t("Add a task to the Inbox") : t("Add a task for today")}
           aria-label={t("New task")}
           aria-invalid={tooLong}
@@ -377,33 +380,50 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
       </div>
       {tooLong && <div role="alert" className="px-2 text-[13px] text-danger">{t("Shorten the title to {limit} characters.", { limit: TASK_TITLE_LIMIT })}</div>}
       <div className={cn("items-center gap-1 border-t border-line text-[13px]", text || draft.date || draft.priority || draft.listId !== undefined ? "flex" : "hidden group-focus-within/add:flex group-has-[[data-state=open]]/add:flex")}>
-        <DatePicker value={date} onChange={(value) => pick({ date: value })}>
-          <button type="button" aria-label={t("Date")} className={cn("flex h-11 min-w-0 items-center gap-1.5 rounded-lg px-2 hover:bg-hover", isOverdue({ ...date, completedAt: null }, now) ? "text-danger" : "text-accent-text")}>
-            <CalendarDays size={16} className="shrink-0" />
-            <span className="truncate">{date.due ? dueLabel(date, now) : t("No date")}</span>
-            {date.repeat && <Repeat size={12} />}
-          </button>
-        </DatePicker>
-        {lists.length > 0 && (
-          <DropdownMenu.Root modal={false}>
-            <DropdownMenu.Trigger type="button" aria-label={list?.name ?? t("No category")} className="flex h-11 min-w-11 flex-1 items-center gap-1.5 rounded-lg px-2 text-ink-2 hover:bg-hover">
-              {list ? <ListIcon list={list} /> : <Tag size={15} className="shrink-0" />}
-              <span className="truncate">{list?.name ?? t("No category")}</span>
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content collisionPadding={8} onCloseAutoFocus={(e) => e.preventDefault()} className={cn(menuContentClass, "max-h-[min(50dvh,var(--radix-dropdown-menu-content-available-height))] w-[220px] overflow-y-auto")}>
-                <ListChoices current={listId} onPick={(id) => pick({ listId: id })} Item={DropdownMenu.Item} />
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
-          </DropdownMenu.Root>
-        )}
-        <PriorityMenu value={priority} onChange={(value) => pick({ priority: value })}>
-          <button type="button" aria-label={priorityLabel(priority)} title={priorityLabel(priority)} className="ml-auto flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-hover">
-            <PriorityFlag priority={priority} size={17} />
-          </button>
-        </PriorityMenu>
+        <TaskOptions date={date} priority={priority} listId={listId} pick={pick} />
       </div>
     </form>
+  );
+}
+
+/** Shared by quick entry and the sheet for turning an email into a task. */
+export function TaskOptions({ date, priority, listId, pick }: {
+  date: NonNullable<QuickDraft["date"]>;
+  priority: Priority;
+  listId: string | null;
+  pick: (patch: Partial<Omit<QuickDraft, "text">>) => void;
+}) {
+  const now = new Date(useNow());
+  const lists = useTasks((s) => s.lists);
+  const list = lists.find((l) => l.id === listId);
+  return (
+    <>
+      <DatePicker value={date} onChange={(value) => pick({ date: value })}>
+        <button type="button" aria-label={t("Date")} className={cn("flex h-11 min-w-0 items-center gap-1.5 rounded-lg px-2 hover:bg-hover", isOverdue({ ...date, completedAt: null }, now) ? "text-danger" : "text-accent-text")}>
+          <CalendarDays size={16} className="shrink-0" />
+          <span className="truncate">{date.due ? dueLabel(date, now) : t("No date")}</span>
+          {date.repeat && <Repeat size={12} />}
+        </button>
+      </DatePicker>
+      {lists.length > 0 && (
+        <DropdownMenu.Root modal={false}>
+          <DropdownMenu.Trigger type="button" aria-label={list?.name ?? t("No category")} className="flex h-11 min-w-11 flex-1 items-center gap-1.5 rounded-lg px-2 text-ink-2 hover:bg-hover">
+            {list ? <ListIcon list={list} /> : <Tag size={15} className="shrink-0" />}
+            <span className="truncate">{list?.name ?? t("No category")}</span>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content collisionPadding={8} onCloseAutoFocus={(e) => e.preventDefault()} className={cn(menuContentClass, "max-h-[min(50dvh,var(--radix-dropdown-menu-content-available-height))] w-[220px] overflow-y-auto")}>
+              <ListChoices current={listId} onPick={(id) => pick({ listId: id })} Item={DropdownMenu.Item} />
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      )}
+      <PriorityMenu value={priority} onChange={(value) => pick({ priority: value })}>
+        <button type="button" aria-label={priorityLabel(priority)} title={priorityLabel(priority)} className="ml-auto flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-hover">
+          <PriorityFlag priority={priority} size={17} />
+        </button>
+      </PriorityMenu>
+    </>
   );
 }
 
@@ -988,6 +1008,7 @@ function TitleInput({ task, caret, onDone }: { task: Task; caret: number; onDone
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.stopPropagation()}
       enterKeyHint="done"
+      maxLength={TASK_TITLE_LIMIT}
       aria-label={t("Title")}
       className={cn("h-7 min-w-0 flex-1 bg-transparent text-[14px] outline-none", task.completedAt !== null ? "text-ink-3 line-through decoration-ink-3/60" : "text-ink")}
     />
@@ -1119,7 +1140,7 @@ export function ListChoices({
   const lists = useTasks((s) => s.lists);
   const categories = useMemo(() => categoriesOf(lists), [lists]);
   const row =(l: { id: string | null; name: string; emoji: string | null; image: string | null }) => (
-    <Item key={l.id ?? "none"} className={menuItemClass} onSelect={() => onPick(l.id)}>
+    <Item key={l.id ?? "none"} className={cn(menuItemClass, "pointer-coarse:h-11")} onSelect={() => onPick(l.id)}>
       <span className="inline-flex w-4 justify-center">{l.id === null ? <CircleSlash size={14} /> : <ListIcon list={l} size={14} />}</span>
       <span className="min-w-0 flex-1 truncate">{l.name}</span>
       {current !== undefined && current === l.id && <Check size={14} />}

@@ -43,6 +43,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { openMailTask } from "./tasks/mail-task";
 import { TaskResults } from "./tasks/task-search";
 import { useCalendar } from "@/lib/calendar/store";
 import { t, tn } from "@/lib/i18n";
@@ -226,6 +227,11 @@ function Palette({ onClose }: { onClose: () => void }) {
             <Command.Item className={item} onSelect={run(() => s.setUnread(current.id, true))}>
               <MailOpen size={16} /> {t("Mark as unread")} <Kbd className="ml-auto">U</Kbd>
             </Command.Item>
+            {!current.outboxId && !tasks && (
+              <Command.Item className={item} value="create task from email ukol" keywords={[t("Create task from email")]} onSelect={run(() => openMailTask(current))}>
+                <Plus size={16} /> {t("Create task from email")}
+              </Command.Item>
+            )}
             <Command.Item className={item} value="note poznamka" keywords={[t("Add a note")]} onSelect={run(() => openNote(current.id))}>
               <StickyNote size={16} /> {current.note ? t("Edit note") : t("Add a note")} <Kbd className="ml-auto">N</Kbd>
             </Command.Item>

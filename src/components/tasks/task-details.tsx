@@ -8,11 +8,14 @@ import StarterKit from "@tiptap/starter-kit";
 import { ArchiveRestore, CalendarDays, ChevronDown, ChevronLeft, CircleSlash, Ellipsis, MousePointerClick, Repeat, Trash2 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCalendar } from "@/lib/calendar/store";
+import { useMail } from "@/lib/store";
+import { linkedConversation } from "@/lib/tasks/mail-link";
 import { intlLocale, t } from "@/lib/i18n";
 import { dayFrom, isOverdue, longDueLabel, priorityLabel } from "@/lib/tasks/logic";
 import { ruleLabel } from "@/lib/tasks/repeat";
 import { useTasks } from "@/lib/tasks/store";
-import { TRASH_DAYS, type Task } from "@/lib/tasks/types";
+import { TASK_TITLE_LIMIT, TRASH_DAYS, type Task } from "@/lib/tasks/types";
 import { useNow } from "@/lib/use-now";
 import { track } from "@/lib/usage";
 import { cn } from "@/lib/utils";
@@ -21,7 +24,7 @@ import { FormatBubble } from "../editor/composer";
 import { settle } from "../editor/settle";
 import { SlashCommand } from "../editor/slash-command";
 import { menuContentClass, menuItemClass } from "../ui";
-import { confirmTaskDeletion, DatePicker, ListIcon, PriorityFlag, PriorityMenu, TaskCheck } from "./task-bits";
+import { confirmTaskDeletion, DatePicker, ListIcon, PriorityFlag, PriorityMenu, TaskCheck, TextSaveStatus } from "./task-bits";
 import { ListChoices } from "./task-list";
 
 const formatDate = (ms: number) => new Intl.DateTimeFormat(intlLocale(), { day: "numeric", month: "long", year: "numeric" }).format(new Date(ms));
@@ -79,12 +82,12 @@ function Details({ task, mobile, onBack }: { task: Task; mobile?: boolean; onBac
         </DatePicker>
         <span className="flex-1" />
         <PriorityMenu value={task.priority} onChange={(p) => update(task.id, { priority: p })}>
-          <button disabled={trashed} aria-label={priorityLabel(task.priority)} title={priorityLabel(task.priority)} className="flex size-8 shrink-0 items-center justify-center rounded-[9px] transition-colors hover:bg-hover data-[state=open]:bg-hover disabled:opacity-50">
+          <button disabled={trashed} aria-label={priorityLabel(task.priority)} title={priorityLabel(task.priority)} className="flex size-8 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-[9px] transition-colors hover:bg-hover data-[state=open]:bg-hover disabled:opacity-50">
             <PriorityFlag priority={task.priority} size={17} />
           </button>
         </PriorityMenu>
         <DropdownMenu.Root modal={false}>
-          <DropdownMenu.Trigger aria-label={t("More")} className="flex size-8 shrink-0 items-center justify-center rounded-[9px] text-ink-3 outline-none transition-colors hover:bg-hover hover:text-ink data-[state=open]:bg-hover">
+          <DropdownMenu.Trigger aria-label={t("More")} className="flex size-8 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-[9px] text-ink-3 outline-none transition-colors hover:bg-hover hover:text-ink data-[state=open]:bg-hover">
             <Ellipsis size={17} />
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
@@ -114,6 +117,7 @@ function Details({ task, mobile, onBack }: { task: Task; mobile?: boolean; onBac
         </DropdownMenu.Root>
       </div>
 
+      <TextSaveStatus id={task.id} detail />
       {trashed && (
         <div className="mx-4 mt-3 flex shrink-0 items-center gap-3 rounded-[12px] bg-hover px-3 py-2.5 text-[13px] text-ink-2">
           <Trash2 size={15} className="shrink-0 text-ink-3" />
@@ -159,7 +163,14 @@ function Title({ task, readOnly, onEnter }: { task: Task; readOnly: boolean; onE
   );
 
   // Unsaved words go with the task when another one opens.
-  useEffect(() => () => save(valueRef.current), [save]);
+  useEffect(() => {
+    const flush = () => save(valueRef.current);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [save]);
 
   // Rewritten elsewhere (in the list's row, by an agent): shown here too, unless it's being written here right now.
   useEffect(() => {
@@ -191,6 +202,7 @@ function Title({ task, readOnly, onEnter }: { task: Task; readOnly: boolean; onE
       value={value}
       readOnly={readOnly}
       placeholder={t("What needs doing?")}
+      maxLength={TASK_TITLE_LIMIT}
       aria-label={t("Title")}
       onChange={(e) => {
         const text = e.target.value;
@@ -223,7 +235,11 @@ function openLink(view: EditorView, e: MouseEvent) {
   if (!a || !view.dom.contains(a) || !/^https?:$/.test(a.protocol)) return false;
   // The browser's own way (Safari's ⌘-click in editable text) would open it a second time.
   e.preventDefault();
-  window.open(a.href, "_blank", "noopener,noreferrer");
+  const threadId = linkedConversation(a.href, window.location.origin);
+  if (threadId && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+    useCalendar.getState().setMode("mail");
+    void useMail.getState().openThreadById(threadId);
+  } else window.open(a.href, "_blank", "noopener,noreferrer");
   return true;
 }
 
@@ -305,7 +321,7 @@ function ListPicker({ task, disabled }: { task: Task; disabled: boolean }) {
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger
         disabled={disabled || !hasLists}
-        className="flex h-8 min-w-0 items-center gap-1.5 rounded-[8px] px-2 text-[12.5px] text-ink-2 outline-none transition-colors hover:bg-hover data-[state=open]:bg-hover disabled:hover:bg-transparent"
+        className="flex h-8 pointer-coarse:h-11 min-w-0 items-center gap-1.5 rounded-[8px] px-2 text-[12.5px] text-ink-2 outline-none transition-colors hover:bg-hover data-[state=open]:bg-hover disabled:hover:bg-transparent"
       >
         {list ? <ListIcon list={list} size={14} /> : <CircleSlash size={14} />}
         <span className="truncate">{label}</span>

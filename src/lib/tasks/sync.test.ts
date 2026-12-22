@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { buildMockTasks } from "./mock";
 import { api } from "../live";
 import { useTasks } from "./store";
 import type { TasksPage } from "./types";
-import { recoverTasks, rememberTask } from "./unsaved";
+import { recoverTasks, rememberTask, rememberText, recoverText, clearUnsavedTasks } from "./unsaved";
 
 vi.mock("../live", async (original) => ({
   ...await original<typeof import("../live")>(),
   LIVE: true,
-  api: { get: vi.fn(), post: vi.fn() },
+  api: { get: vi.fn(), post: vi.fn(), patch: vi.fn() },
 }));
 
 const state = useTasks.getState;
@@ -75,4 +76,85 @@ it("recovers only the owner's unsaved task and clears it when a retry of the ini
   expect(state().submissions).toEqual([]);
   expect(recoverTasks("owner")).toEqual([]);
   expect(state().tasks).toEqual([task]);
+});
+
+it("reports an email task only once the server responds and keeps the link on failure", async () => {
+  const notes = '<p><a href="https://mail.example.com/?thread=thr_demo">Open conversation</a></p>';
+  const report = vi.fn();
+  vi.mocked(api.post).mockRejectedValueOnce(new Error("offline")).mockImplementation(async (_, body) => body);
+  const first = state().add({ title: "Check agenda", notes }, report);
+  expect(report).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(report).toHaveBeenCalledWith(null));
+  expect(state().submissions[0].task).toEqual(first);
+  state().retry(first.id);
+  await vi.waitFor(() => expect(state().tasks[0]).toMatchObject({ notes, id: first.id }));
+  const second = state().add({ title: "Confirm date", notes }, report);
+  await vi.waitFor(() => expect(report).toHaveBeenCalledWith(expect.objectContaining({ id: second.id, notes })));
+  expect(state().lastAdded).toBeNull();
+});
+
+it("retains text after an offline failure, merges later edits and retries only the changed fields", async () => {
+  const task = buildMockTasks()[0];
+  const patch = vi.mocked(api.patch).mockRejectedValueOnce(new Error("offline"));
+  useTasks.setState({ ready: true, tasks: [task] });
+  state().update(task.id, { title: "Draft" });
+  await vi.waitFor(() => expect(state().textEdits[task.id]?.status).toBe("failed"));
+  state().update(task.id, { title: "Final title" });
+  vi.mocked(api.get).mockResolvedValueOnce({ ...empty, tasks: [{ ...task, priority: 1 }] });
+  await state().refresh();
+  expect(state().tasks[0]).toMatchObject({ title: "Final title", priority: 1 });
+  expect(patch).toHaveBeenCalledTimes(1);
+  patch.mockResolvedValueOnce({ ...task, title: "Final title" });
+  state().retryText(task.id);
+  state().retryText(task.id);
+  await vi.waitFor(() => expect(state().textEdits).toEqual({}));
+  expect(patch).toHaveBeenCalledTimes(2);
+  expect(patch).toHaveBeenLastCalledWith(`/api/tasks/${task.id}`, { title: "Final title", expectedText: { title: task.title } });
+});
+
+it("keeps the newest local text when the previous write finishes late", async () => {
+  const task = buildMockTasks()[0];
+  useTasks.setState({ ready: true, tasks: [task] });
+  let finish!: (value: unknown) => void;
+  const patch = vi.mocked(api.patch).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }))
+    .mockResolvedValueOnce({ ...task, title: "Third" });
+  state().update(task.id, { title: "First" });
+  state().update(task.id, { title: "Second" });
+  state().update(task.id, { title: "Third" });
+  finish({ ...task, title: "First" });
+  await vi.waitFor(() => expect(state().textEdits).toEqual({}));
+  expect(patch).toHaveBeenCalledTimes(2);
+  expect(patch).toHaveBeenLastCalledWith(`/api/tasks/${task.id}`, { title: "Third", expectedText: { title: "First" } });
+  expect(state().tasks[0].title).toBe("Third");
+});
+
+it("recovers only this account's notes after a reload and blocks retry on a conflicting edit", async () => {
+  const task = buildMockTasks()[0];
+  const data: Record<string, string> = {};
+  vi.stubGlobal("sessionStorage", Object.assign(data, {
+    getItem: (key: string) => data[key],
+    setItem: (key: string, value: string) => { data[key] = value; },
+    removeItem: (key: string) => { delete data[key]; },
+  }));
+  rememberText("owner", task.id, {
+    base: { title: task.title, notes: task.notes }, changes: { notes: "<p>Mine</p>" }, status: "saving",
+  });
+  expect(recoverText("other")).toEqual({});
+  state().recover("owner");
+  expect(state().textEdits[task.id].status).toBe("failed");
+  vi.mocked(api.get).mockResolvedValueOnce({ ...empty, tasks: [{ ...task, notes: "<p>Other version</p>" }] });
+  await state().init();
+  expect(state().tasks[0].notes).toBe("<p>Mine</p>");
+  expect(state().textEdits[task.id].status).toBe("conflict");
+  state().retryText(task.id);
+  expect(api.patch).not.toHaveBeenCalled();
+  vi.mocked(api.get).mockResolvedValueOnce({ ...empty, tasks: [{ ...task, notes: "<p>Other version</p>" }] });
+  vi.mocked(api.post).mockImplementation(async (_, body) => body);
+  state().copyText(task.id);
+  await vi.waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/tasks", expect.objectContaining({
+    title: task.title, due: task.due, priority: task.priority, notes: "<p>Mine</p>", repeat: null,
+  })));
+  expect(state().tasks.find((x) => x.id === task.id)?.notes).toBe("<p>Other version</p>");
+  clearUnsavedTasks();
+  expect(recoverText("owner")).toEqual({});
 });

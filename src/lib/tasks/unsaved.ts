@@ -21,6 +21,9 @@ export function forgetTask(id: string) {
 
 export function clearUnsavedTasks() {
   try {
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith(editPrefix)) sessionStorage.removeItem(key);
+  } catch {}
+  try {
     for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key);
   } catch {}
 }
@@ -38,4 +41,47 @@ export function recoverTasks(owner: string): Task[] {
     }
   } catch {}
   return tasks;
+}
+
+// Keep unacknowledged edits in this tab, including across reloads. Another tab may
+// be changing the same task and must not clear our copy when its request succeeds.
+type TextFields = Pick<Task, "title" | "notes">;
+export interface TextEdit {
+  base: TextFields;
+  changes: Partial<TextFields>;
+  status: "saving" | "failed" | "conflict";
+}
+
+const editPrefix = "kolbaba:task-text:";
+
+export function rememberText(owner: string | undefined, id: string, edit: TextEdit | undefined) {
+  if (!owner) return;
+  try {
+    if (edit) sessionStorage.setItem(editPrefix + id, JSON.stringify({ owner, edit }));
+    else sessionStorage.removeItem(editPrefix + id);
+  } catch {
+    // The in-memory copy stays available even if the browser blocks storage.
+  }
+}
+
+export function recoverText(owner: string): Record<string, TextEdit> {
+  const recovered: Record<string, TextEdit> = {};
+  try {
+    for (const key of Object.keys(sessionStorage)) {
+      if (!key.startsWith(editPrefix)) continue;
+      const id = key.slice(editPrefix.length);
+      if (!TASK_ID.test(id)) continue;
+      try {
+        const record = JSON.parse(sessionStorage.getItem(key) ?? "null");
+        if (record?.owner !== owner) continue;
+        const { base, changes, status } = record.edit;
+        if (typeof base.title !== "string" || typeof base.notes !== "string") continue;
+        const text: Partial<TextFields> = {};
+        if (typeof changes.title === "string") text.title = changes.title;
+        if (typeof changes.notes === "string") text.notes = changes.notes;
+        if (Object.keys(text).length) recovered[id] = { base: { title: base.title, notes: base.notes }, changes: text, status: status === "conflict" ? status : "failed" };
+      } catch {}
+    }
+  } catch {}
+  return recovered;
 }

@@ -66,6 +66,7 @@ describe("inProgress", () => {
     expect(inProgress({ ...idle, checked: ["t1"] }, page, NOW)).toBe(true);
     expect(inProgress({ ...idle, toasts: [{ id: "x", message: "Sent", duration: 6000, undo: () => {}, countdown: true }] }, page, NOW)).toBe(true);
     expect(inProgress({ ...idle, tabs: [{ id: "tab3", kind: "add-account", preview: false }] }, page, NOW)).toBe(true);
+    expect(inProgress(idle, { ...page, task: true }, NOW)).toBe(true);
     expect(inProgress(idle, { dialog: true, typing: false }, NOW)).toBe(true);
     expect(inProgress(idle, { dialog: false, typing: true }, NOW)).toBe(true);
   });

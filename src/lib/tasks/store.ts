@@ -8,7 +8,7 @@ import { track } from "../usage";
 import { dayFrom, dropPlace, droppedInto, dueLabel, sortKeepsHand, splitEmoji, topOrder, type TaskSection } from "./logic";
 import { buildMockLists, buildMockTasks } from "./mock";
 import { nextDue } from "./repeat";
-import { forgetTask, recoverTasks, rememberTask } from "./unsaved";
+import { forgetTask, recoverTasks, rememberTask, rememberText, recoverText, type TextEdit } from "./unsaved";
 import { newListId, newTaskId, type Task, type TaskList, type TaskPatch, type TaskSort, type TaskView, type TasksPage } from "./types";
 
 /**
@@ -31,6 +31,10 @@ interface TasksState {
   loadFailed: boolean;
   submissions: { task: Task; saving: boolean; reason?: string }[];
   lastAdded: string | null;
+  textEdits: Record<string, TextEdit>;
+  retryText: (id: string) => void;
+  discardText: (id: string) => void;
+  copyText: (id: string) => void;
   recover: (owner: string) => void;
   retry: (id: string) => void;
   discard: (id: string) => void;
@@ -78,7 +82,7 @@ interface TasksState {
   /** Done, or not done again, all at once: one note to undo them all. */
   completeMany: (ids: string[], done: boolean) => void;
   removeMany: (ids: string[]) => void;
-  add: (input: Partial<Omit<Task, "id">> & { title: string }) => Task;
+  add: (input: Partial<Omit<Task, "id">> & { title: string }, onResult?: (task: Task | null) => void) => Task;
   update: (id: string, patch: TaskPatch) => void;
   complete: (id: string, done: boolean) => void;
   remove: (id: string) => void;
@@ -219,7 +223,20 @@ export const useTasks = create<TasksState>()((set, get) => {
           forgetTask(task.id);
           return false;
         });
-        set({ tasks: page.tasks, lists: page.lists, moreCompleted: page.moreCompleted, ready: true, filter, submissions });
+        const tasks = page.tasks.map((task) => {
+          const edit = get().textEdits[task.id];
+          if (!edit) return task;
+          const fields = Object.keys(edit.changes) as (keyof TextEdit["changes"])[];
+          if (fields.every((field) => task[field] === edit.changes[field])) {
+            keepText(task.id, undefined);
+            return task;
+          }
+          if (fields.some((field) => task[field] !== edit.base[field] && task[field] !== edit.changes[field])) {
+            keepText(task.id, { ...edit, base: { title: task.title, notes: task.notes }, status: "conflict" });
+          }
+          return { ...task, ...edit.changes };
+        });
+        set({ tasks, lists: page.lists, moreCompleted: page.moreCompleted, ready: true, filter, submissions });
         return;
       }
     };
@@ -229,7 +246,7 @@ export const useTasks = create<TasksState>()((set, get) => {
 
   // Keep each submission separate until acknowledged. A failed A cannot clear a later B,
   // and a lost response can be retried safely (createTask returns the existing ID).
-  const submit = async (task: Task) => {
+  const submit = async (task: Task, showInList = true): Promise<Task | null> => {
     const { id, title, notes, priority, due, time, order, listId, repeat } = task;
     if (LIVE) {
       rememberTask(useMail.getState().user?.id, task);
@@ -238,17 +255,21 @@ export const useTasks = create<TasksState>()((set, get) => {
     try {
       const saved = LIVE ? await api.post<Task>("/api/tasks", { id, title, notes, priority, due, time, order, listId, repeat }) : task;
       // A refresh may already have confirmed this ID and the user may have edited it.
-      if (LIVE && !get().submissions.some((x) => x.task.id === id)) return;
+      if (LIVE && !get().submissions.some((x) => x.task.id === id)) return get().tasks.find((x) => x.id === id) ?? null;
       edits++;
       if (LIVE) forgetTask(id);
       set((s) => ({
         tasks: [saved, ...s.tasks.filter((x) => x.id !== id)],
         submissions: s.submissions.filter((x) => x.task.id !== id),
-        lastAdded: id,
+        lastAdded: showInList ? id : null,
       }));
+      return saved;
     } catch (err) {
+      const known = get().tasks.find((x) => x.id === id);
+      if (known) return known;
       const reason = err instanceof ApiError && err.status > 0 ? err.message : undefined;
       set((s) => ({ submissions: s.submissions.map((x) => x.task.id === id ? { task, saving: false, reason } : x) }));
+      return null;
     }
   };
 
@@ -280,13 +301,95 @@ export const useTasks = create<TasksState>()((set, get) => {
     return { next, undo };
   };
 
+  const keepText = (id: string, edit: TextEdit | undefined) => {
+    rememberText(useMail.getState().user?.id, id, edit);
+    const textEdits = { ...get().textEdits };
+    if (edit) textEdits[id] = edit;
+    else delete textEdits[id];
+    set({ textEdits });
+  };
+
+  // Only one text write per task can be in flight. Typing during it replaces
+  // the waiting fields. A failed write is retried only on an explicit request.
+  const saveText = (id: string, edit: TextEdit) => {
+    const { changes, base } = edit;
+    const expectedText = {
+      ...(changes.title !== undefined && { title: base.title }),
+      ...(changes.notes !== undefined && { notes: base.notes }),
+    };
+    send(id, async () => {
+      try {
+        const saved = await api.patch<Task>(`/api/tasks/${id}`, { ...changes, expectedText });
+        const current = get().textEdits[id];
+        if (!current) return;
+        const remaining = { ...current.changes };
+        if (remaining.title === changes.title) delete remaining.title;
+        if (remaining.notes === changes.notes) delete remaining.notes;
+        // The server normalizes editor HTML. Use its result for the next comparison.
+        const normalized: TaskPatch = {};
+        if (changes.notes !== undefined && remaining.notes === undefined && saved.notes !== changes.notes) normalized.notes = saved.notes;
+        if (changes.title !== undefined && remaining.title === undefined && saved.title !== changes.title) normalized.title = saved.title;
+        if (Object.keys(normalized).length) patchLocal(id, normalized);
+        if (!Object.keys(remaining).length) return keepText(id, undefined);
+        const next: TextEdit = {
+          base: {
+            title: changes.title !== undefined ? saved.title : base.title,
+            notes: changes.notes !== undefined ? saved.notes : base.notes,
+          },
+          changes: remaining,
+          status: "saving",
+        };
+        keepText(id, next);
+        saveText(id, next);
+      } catch (error) {
+        const current = get().textEdits[id];
+        const conflict = error instanceof ApiError && (error.status === 409 || error.status === 404);
+        if (current) keepText(id, { ...current, status: conflict ? "conflict" : "failed" });
+        if (conflict) resync();
+      }
+    }, resync);
+  };
+
   const sendList = (id: string, request: () => Promise<unknown>) => send(`list:${id}`, request, resync);
 
   return {
     loadFailed: false,
     submissions: [],
     lastAdded: null,
+    textEdits: {},
+    retryText: (id) => {
+      const current = get().textEdits[id];
+      if (current?.status !== "failed") return;
+      const edit = { ...current, status: "saving" as const };
+      keepText(id, edit);
+      saveText(id, edit);
+    },
+    discardText: (id) => {
+      const edit = get().textEdits[id];
+      if (!edit || edit.status === "saving") return;
+      if (get().selectedId === id) get().select(null);
+      keepText(id, undefined);
+      patchLocal(id, {
+        ...(edit.changes.title !== undefined && { title: edit.base.title }),
+        ...(edit.changes.notes !== undefined && { notes: edit.base.notes }),
+      });
+      resync();
+    },
+    copyText: (id) => {
+      const edit = get().textEdits[id];
+      if (!edit || edit.status === "saving") return;
+      const original = get().tasks.find((task) => task.id === id);
+      // The copy stays in the same list and on the same day. Only the original repeats.
+      const fields = original ? { listId: original.listId, priority: original.priority, due: original.due, time: original.time } : {};
+      get().add({ ...fields, ...edit.base, ...edit.changes });
+      get().discardText(id);
+    },
     recover: (owner) => {
+      const recoveredText = recoverText(owner);
+      if (Object.keys(recoveredText).length) {
+        const textEdits = { ...recoveredText, ...get().textEdits };
+        set((s) => ({ textEdits, tasks: s.tasks.map((task) => textEdits[task.id] ? { ...task, ...textEdits[task.id].changes } : task) }));
+      }
       const known = new Set(get().tasks.map((x) => x.id));
       const waiting = new Set(get().submissions.map((x) => x.task.id));
       const recovered = recoverTasks(owner).filter((task) => {
@@ -433,7 +536,7 @@ export const useTasks = create<TasksState>()((set, get) => {
       toast(gone.length === 1 ? t("Moved to Trash") : tn(gone.length, "{n} task moved to Trash", "{n} tasks moved to Trash"), () => gone.forEach((id) => get().restore(id)));
     },
 
-    add: (input) => {
+    add: (input, onResult) => {
       const task: Task = {
         id: newTaskId(),
         notes: "",
@@ -449,13 +552,26 @@ export const useTasks = create<TasksState>()((set, get) => {
         ...input,
       };
       track("taskNew");
-      void submit(task);
+      void submit(task, !onResult).then(onResult);
       return task;
     },
 
     update: (id, patch) => {
-      if (!get().tasks.some((x) => x.id === id)) return;
+      const task = get().tasks.find((x) => x.id === id);
+      if (!task) return;
       patchLocal(id, patch);
+      if (LIVE && (patch.title !== undefined || patch.notes !== undefined)) {
+        const { title, notes, ...rest } = patch;
+        const current = get().textEdits[id];
+        const changes = { ...current?.changes };
+        if (title !== undefined) changes.title = title;
+        if (notes !== undefined) changes.notes = notes;
+        const edit: TextEdit = { base: current?.base ?? { title: task.title, notes: task.notes }, changes, status: current?.status ?? "saving" };
+        keepText(id, edit);
+        if (!current) saveText(id, edit);
+        if (!Object.keys(rest).length) return;
+        patch = rest;
+      }
       if (patch.due !== undefined || patch.time !== undefined) track("taskDate");
       if (patch.priority !== undefined) track("taskPriority");
       if (patch.repeat) track("taskRepeat");
@@ -482,6 +598,7 @@ export const useTasks = create<TasksState>()((set, get) => {
       send("trash", async () => {
         await Promise.all(waiting);
         await api.del("/api/tasks/trash", { ids: gone });
+        for (const id of gone) if (get().textEdits[id]) keepText(id, undefined);
       }, resync);
     },
 

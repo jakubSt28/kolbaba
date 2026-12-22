@@ -39,6 +39,7 @@ import { ImagesExplainerHost } from "./images-explainer";
 import { openCalendarLink, restoreMode, useCalendar } from "@/lib/calendar/store";
 import { useTasks } from "@/lib/tasks/store";
 import { CalendarHosts, CalendarMain, MobileCalendar } from "./calendar/calendar-app";
+import { MailTaskHost } from "./tasks/mail-task";
 import { MobileTasks, TasksDetailsPane, TasksMain } from "./tasks/tasks-app";
 
 /** No click, key, wheel, touch or mouse movement for this long: nobody's looking, so the minute's refresh rests. */
@@ -335,6 +336,7 @@ export function MailApp() {
             </>
           )}
           <CalendarHosts mobile={isMobile} />
+          <MailTaskHost mobile={isMobile} />
           <AttachmentViewerHost />
           <ConfirmHost />
           <CollectionHost />

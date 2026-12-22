@@ -4,6 +4,14 @@ import type { Dictionary } from "..";
 export const tasks: Dictionary = {
   // Mail | Calendar | Tasks
   Tasks: "Úkoly",
+  "Create task from email": "Vytvořit úkol z e-mailu",
+  "Text not saved": "Text se neuložil",
+  "The saved text has changed.": "Uložený text se mezitím změnil.",
+  "Save as new task": "Uložit zvlášť",
+  "Discard unsaved text?": "Zahodit neuložený text?",
+  "Task created": "Úkol vytvořen",
+  "Task not saved": "Úkol se neuložil",
+  "The task will link back to this conversation.": "V úkolu bude odkaz zpět na konverzaci.",
   "Search tasks": "Hledat v úkolech",
   "Search tasks, mail or commands…": "Hledat úkoly, poštu nebo příkazy…",
   "No matching tasks.": "Žádné úkoly neodpovídají hledání.",

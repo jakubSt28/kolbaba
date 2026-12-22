@@ -3,6 +3,7 @@
 import {
   Archive,
   ArchiveRestore,
+  CirclePlus,
   Ban,
   Bell,
   BellMinus,
@@ -72,6 +73,7 @@ import { phaseOf } from "@/lib/postcard";
 import { Composer } from "./editor/composer";
 import { neighbourOf, useListItems } from "./message-list";
 import { CATEGORY_ICONS } from "./category-view";
+import { openMailTask } from "./tasks/mail-task";
 import { RemindMenu, RemindSub, SnoozeMenu } from "./menus";
 import { ThreadNote, openNote } from "./thread-note";
 import { printThread } from "./print";
@@ -1199,6 +1201,11 @@ export function ActionPill({ thread, onReply, advance = true }: { thread: Thread
             </DropdownMenu.Item>
             {!bin && <MoveToFolderSub ids={[thread.id]} />}
             <DropdownMenu.Separator className="my-1 h-px bg-line" />
+            {!thread.outboxId && (
+              <DropdownMenu.Item className={cn(menuItemClass, "pointer-coarse:h-11")} onSelect={() => openMailTask(thread)}>
+                <CirclePlus size={15} /> {t("Create task from email")}
+              </DropdownMenu.Item>
+            )}
             <DropdownMenu.Item className={menuItemClass} onSelect={() => openNote(thread.id)}>
               <StickyNote size={14} /> {thread.note ? t("Edit note") : t("Add a note")} <Kbd className="ml-auto">N</Kbd>
             </DropdownMenu.Item>

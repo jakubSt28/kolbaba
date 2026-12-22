@@ -2,6 +2,12 @@ import type { Dictionary } from "..";
 
 /** What's new and tips (src/lib/whats-new.ts). */
 export const news: Dictionary = {
+  "Create a task from an email": "Vytvoř si úkol z e-mailu",
+  "Open a conversation and choose Create task from email in the More menu. Edit the subject, choose a date and save without leaving your email. The task includes a link back to the conversation.":
+    "V otevřené konverzaci vyber pod třemi tečkami Vytvořit úkol z e-mailu. Uprav předmět, nastav termín a ulož úkol přímo v poště. Z úkolu se jedním klepnutím vrátíš do konverzace.",
+  "Retry unsaved changes to task titles and descriptions": "Neuložený název nebo popis úkolu můžeš uložit znovu",
+  "If saving fails, your text stays in this tab. Try again when you’re online. If the same text changed elsewhere, you can save your version as a separate task.":
+    "Pokud se uložení nepovede, text zůstane v této kartě. Až budeš online, zkus to znovu. Když se stejný text mezitím změnil jinde, svoji verzi můžeš uložit jako samostatný úkol.",
   "Add a task and pick its category in one place": "Kategorii vybereš rovnou při přidávání úkolu",
   "On your phone, write the title and set the date, category and priority below it. You can switch to mail and come back to finish typing. If saving fails, the task stays available to retry. Tips and news now wait for you in the menu.":
     "Na mobilu napiš název a pod ním vyber termín, kategorii a prioritu. Klidně si odskoč do pošty a úkol dopiš po návratu. Když se uložení nepovede, úkol zůstane po ruce a můžeš to zkusit znovu. Tipy a novinky na tebe počkají v nabídce.",

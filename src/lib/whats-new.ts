@@ -65,6 +65,21 @@ export type NewsAction =
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: "2026-12-22-email-task",
+    date: "2026-12-22",
+    icon: "tasks",
+    title: tk("Create a task from an email"),
+    body: tk("Open a conversation and choose Create task from email in the More menu. Edit the subject, choose a date and save without leaving your email. The task includes a link back to the conversation."),
+  },
+  {
+    id: "2026-12-22-task-text",
+    date: "2026-12-22",
+    icon: "tasks",
+    action: "tasks",
+    title: tk("Retry unsaved changes to task titles and descriptions"),
+    body: tk("If saving fails, your text stays in this tab. Try again when you’re online. If the same text changed elsewhere, you can save your version as a separate task."),
+  },
+  {
     id: "2026-12-22-quick-tasks",
     date: "2026-12-22",
     icon: "tasks",

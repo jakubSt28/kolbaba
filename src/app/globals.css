@@ -447,6 +447,11 @@ button:hover > .task-check:not([data-on]) {
   /* The tab bar hides under the keyboard (keyboard:invisible): what it held drops down onto the keyboard. */
   --tab-bar-space: 0px;
 }
+/* Portalled task sheets sit outside the shell but share the same visible area. */
+:root[data-keyboard] .keyboard-sheet {
+  bottom: calc(100% - var(--visible-top, 0px) - var(--visible-height, 100%));
+  max-height: calc(var(--visible-height, 100dvh) - 8px);
+}
 :root[data-keyboard] .app-shell {
   top: var(--visible-top, 0px);
   bottom: auto;

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTaskDraft, useTasks } from "./tasks/store";
 import { BUILD_ID } from "./build";
 import { useCalendar } from "./calendar/store";
 import { t } from "./i18n";
@@ -48,8 +49,9 @@ type Busy = Pick<
  * Something a reload would lose: words being written, a mailbox being added, a window or sheet that's
  * open, a search, a selection, an Undo still on offer, or a field with the cursor in it.
  */
-export function inProgress(s: Busy, page: { dialog: boolean; typing: boolean }, now = Date.now()) {
+export function inProgress(s: Busy, page: { dialog: boolean; typing: boolean; task?: boolean }, now = Date.now()) {
   return (
+    !!page.task ||
     page.dialog ||
     page.typing ||
     Object.values(s.drafts).some((d) => draftInUse(s, d, now)) ||
@@ -112,6 +114,7 @@ async function deployedBuild() {
 function page() {
   const el = document.activeElement as HTMLElement | null;
   return {
+    task: !!useTaskDraft.getState().text || useTasks.getState().submissions.length > 0 || Object.keys(useTasks.getState().textEdits).length > 0,
     dialog: !!document.querySelector('[role="dialog"], [role="alertdialog"]'),
     typing: !!el && (el.isContentEditable || el.matches("input, textarea, select")),
   };

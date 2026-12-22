@@ -25,6 +25,30 @@ export function confirmTaskDeletion(ids: string[]) {
   });
 }
 
+/** Keep an interrupted edit reachable in the list and while its editor is open. */
+export function TextSaveStatus({ id, detail = false }: { id: string; detail?: boolean }) {
+  const edit = useTasks((s) => s.textEdits[id]);
+  const available = useTasks((s) => s.tasks.some((task) => task.id === id));
+  const { retryText, discardText, copyText, select } = useTasks.getState();
+  if (!edit || edit.status === "saving") return null;
+  const title = edit.changes.title || edit.base.title || t("(No title)");
+  const conflict = edit.status === "conflict";
+  return (
+    <div className="mx-1 mb-1 flex shrink-0 items-center gap-1 rounded-xl bg-hover pl-2.5 pr-1 text-[13px]" role="status">
+      <div className="min-w-0 flex-1 py-1.5">
+        {!detail && <button disabled={!available} className="block w-full truncate text-left font-medium" onClick={() => select(id)}>{title}</button>}
+        <span className="text-danger">{conflict ? t("The saved text has changed.") : t("Text not saved")}</span>
+      </div>
+      <button className="min-h-11 shrink-0 px-1.5 font-semibold" onClick={() => conflict ? copyText(id) : retryText(id)}>
+        {conflict ? t("Save as new task") : t("Try again")}
+      </button>
+      <button aria-label={t("Discard")} className="flex size-11 shrink-0 items-center justify-center" onClick={() =>
+        confirmAction({ title: t("Discard unsaved text?"), message: title, confirmLabel: t("Discard"), onConfirm: () => discardText(id) })
+      }><X size={16} /></button>
+    </div>
+  );
+}
+
 /* -------------------------------- List icon ------------------------------- */
 
 /**
@@ -103,7 +127,7 @@ export function PriorityMenu({ value, onChange, children, align = "end" }: { /**
       <DropdownMenu.Portal>
         <DropdownMenu.Content align={align} sideOffset={6} collisionPadding={8} onCloseAutoFocus={(e) => e.preventDefault()} className={cn(menuContentClass, "w-[200px]")}>
           {PRIORITIES.map((p) => (
-            <DropdownMenu.Item key={p} className={cn(menuItemClass, "group")} onSelect={() => onChange(p)}>
+            <DropdownMenu.Item key={p} className={cn(menuItemClass, "group pointer-coarse:h-11")} onSelect={() => onChange(p)}>
               <span className="group-data-[highlighted]:[&_.task-flag]:[--c:var(--on-accent)]">
                 <PriorityFlag priority={p} />
               </span>
@@ -185,7 +209,7 @@ function DateSheet({ value, onDone }: { value: DueValue; onDone: (v: DueValue | 
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => e.preventDefault()}
           onCloseAutoFocus={(e) => e.preventDefault()}
-          className="sheet fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[92dvh] max-w-[440px] overflow-y-auto overscroll-contain rounded-t-[22px] p-3 pb-[max(12px,var(--safe-bottom))]"
+          className="sheet keyboard-sheet fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[92dvh] max-w-[440px] overflow-y-auto overscroll-contain rounded-t-[22px] p-3 pb-[max(12px,var(--safe-bottom))]"
         >
           <Dialog.Title className="sr-only">{t("Date")}</Dialog.Title>
           <DatePanel value={value} onDone={onDone} />

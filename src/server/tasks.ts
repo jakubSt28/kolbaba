@@ -39,7 +39,9 @@ const fields = {
 export const TaskBody = z.object({ id: z.string().regex(TASK_ID), ...fields, listId: fields.listId.default(null), repeat: fields.repeat.default(null) });
 
 export const TaskPatchBody = z
-  .object({ ...fields, completed: z.boolean(), deleted: z.boolean(), doneId: z.string().regex(TASK_ID) })
+  .object({ ...fields, completed: z.boolean(), deleted: z.boolean(), doneId: z.string().regex(TASK_ID),
+    expectedText: z.object({ title: z.string().max(TASK_TITLE_LIMIT), notes: z.string().max(200_000) }).partial(),
+  })
   .partial()
   // A time belongs to a day.
   .refine((p) => !(p.due === null && p.time), { error: tk("A time needs a day") });
@@ -182,8 +184,16 @@ export async function updateTask(userId: string, id: string, patch: z.output<typ
         ...(patch.deleted !== undefined ? { deletedAt: patch.deleted ? sql`coalesce(${t.deletedAt}, now())` : null } : {}),
         updatedAt: new Date(),
       })
-      .where(mine(userId, id))
+      .where(and(
+        mine(userId, id),
+        // A retry after a lost response may find our very own text already saved.
+        patch.expectedText?.title !== undefined && patch.title !== undefined
+          ? inArray(t.title, [patch.expectedText.title, patch.title]) : undefined,
+        patch.expectedText?.notes !== undefined && patch.notes !== undefined
+          ? inArray(t.notes, [patch.expectedText.notes, patch.notes ? cleanSignatureHtml(patch.notes) : ""]) : undefined,
+      ))
       .returning();
+    if (!row && patch.expectedText) throw new HttpError(409, "The saved text has changed.", "text_conflict");
     if (!row) throw new HttpError(404, "Not found", "not_found");
     return toTask(row);
   });

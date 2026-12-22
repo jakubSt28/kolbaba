@@ -34,6 +34,22 @@ describe("tasks", () => {
     await expect(updateTask(other, task.id, { title: "Mine now" })).rejects.toMatchObject({ status: 404 });
   });
 
+  it("retries text edits without overwriting newer words from another device", async () => {
+    const task = await createTask(me, input({ title: "Plan", notes: "<p>Today</p>" }));
+    const retry = TaskPatchBody.parse({ title: "Outline", expectedText: { title: "Plan" } });
+    await updateTask(me, task.id, retry);
+    expect((await updateTask(me, task.id, retry)).title).toBe("Outline");
+    await updateTask(me, task.id, { notes: "<p>Tomorrow</p>" });
+    await expect(updateTask(me, task.id, {
+      title: "Lost", notes: "<p>Later</p>", expectedText: { title: "Outline", notes: "<p>Today</p>" },
+    })).rejects.toMatchObject({ status: 409 });
+    const [saved] = (await listTasks(me)).tasks;
+    expect(saved).toMatchObject({ title: "Outline", notes: "<p>Tomorrow</p>" });
+    // Changing only the title still works, independent of the other person's edit.
+    await updateTask(me, task.id, { title: "Agenda", expectedText: { title: "Outline" } });
+    expect((await listTasks(me)).tasks[0]).toMatchObject({ title: "Agenda", notes: "<p>Tomorrow</p>" });
+  });
+
   it("are created once when the same one is sent twice", async () => {
     const body = input();
     const first = await createTask(me, body);
