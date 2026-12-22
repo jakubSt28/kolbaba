@@ -65,6 +65,14 @@ export type NewsAction =
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: "2026-12-22-task-title",
+    date: "2026-12-22",
+    icon: "tasks",
+    action: "tasks",
+    title: tk("Keep words like “tomorrow” in a task title"),
+    body: tk("When Kolbaba recognizes a date, time or priority at the end of a new task, tap “Keep in title” to save those words as written. Tap “Use suggestion” to apply them again."),
+  },
+  {
     id: "2026-12-22-task-description",
     date: "2026-12-22",
     icon: "tasks",

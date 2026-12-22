@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareTasks, dayFrom, dropPlace, droppedInto, dueLabel, inView, isOverdue, listCount, orderBetween, parseQuickAdd, sectionsOf, viewCount } from "./logic";
+import { compareTasks, dayFrom, dropPlace, droppedInto, dueLabel, inView, isOverdue, listCount, orderBetween, parseQuickAdd, quickPreview, sectionsOf, suggestTaskTime, viewCount } from "./logic";
 import { taskMatches } from "./search";
 import type { Task } from "./types";
 
@@ -157,6 +157,25 @@ describe("the date next to a task", () => {
 });
 
 describe("quick add", () => {
+  it("can keep a recognized ending in the title without applying any of it", () => {
+    const text = "  Příprava  na zítra v 9 !vysoká ";
+    const { ending, parsed } = quickPreview(text, NOW, null);
+    expect(ending).toBe("zítra v 9 !vysoká");
+    expect(parsed).toEqual({ title: "Příprava na", due: dayFrom(NOW, 1), time: "09:00", priority: 3 });
+    expect(quickPreview(text, NOW, null, ending).parsed).toEqual({ title: "Příprava na zítra v 9 !vysoká" });
+    expect(quickPreview("Podklady na zítra v 9 !vysoká", NOW, null, ending).literal).toBe(true);
+    expect(quickPreview("Příprava na zítra v 10", NOW, null, ending).parsed.time).toBe("10:00");
+    expect(quickPreview("Release 2.10", NOW, null).ending).toBe("");
+  });
+
+  it("avoids suggesting a past hour late at night without silently changing a chosen day", () => {
+    const late = new Date(2026, 11, 31, 23, 45);
+    expect(suggestTaskTime(NOW, null)).toEqual({ due: dayFrom(NOW, 0), time: "16:00" });
+    expect(suggestTaskTime(late, null)).toEqual({ due: "2027-01-01", time: "00:00" });
+    expect(suggestTaskTime(late, "2026-12-31")).toEqual({ due: "2026-12-31", time: "23:59" });
+    expect(suggestTaskTime(late, "2027-01-05").due).toBe("2027-01-05");
+  });
+
   it("reads the day, time and priority at the end of the line", () => {
     expect(parseQuickAdd("Call the plumber tomorrow 9:00 !high", NOW)).toEqual({ title: "Call the plumber", due: dayFrom(NOW, 1), time: "09:00", priority: 3 });
     expect(parseQuickAdd("Koupit mléko zítra", NOW)).toEqual({ title: "Koupit mléko", due: dayFrom(NOW, 1) });

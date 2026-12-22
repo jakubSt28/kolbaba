@@ -141,7 +141,7 @@ function mockSession() {
 it("restores quick entry separately from mail drafts and clears each after submission", () => {
   mockSession();
   const draft = {
-    text: "Water the plants", priority: 2 as const, listId: buildMockLists()[0].id,
+    text: "Water the plants tomorrow", literalEnding: "tomorrow", priority: 2 as const, listId: buildMockLists()[0].id,
     date: { due: "2027-01-03", time: "09:00", repeat: "FREQ=WEEKLY" },
   };
   rememberDraft("owner", draft);

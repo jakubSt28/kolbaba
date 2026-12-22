@@ -23,10 +23,11 @@ export function recoverDraft(owner: string | undefined, threadId?: string): Quic
   try {
     const record = JSON.parse(sessionStorage.getItem(draftKey(threadId)) ?? "null");
     if (record?.owner !== owner) return null;
-    const { text, description, date, priority, listId } = record.draft;
+    const { text, description, literalEnding, date, priority, listId } = record.draft;
     if (typeof text !== "string" || (priority !== undefined && !PRIORITIES.includes(priority))) return null;
     if (listId != null && (typeof listId !== "string" || !LIST_ID.test(listId))) return null;
     const result: QuickDraft = { text, priority, listId };
+    if (typeof literalEnding === "string") result.literalEnding = literalEnding;
     if (typeof description === "string") result.description = description;
     if (date !== undefined) {
       const { due, time, repeat } = date;

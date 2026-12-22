@@ -19,7 +19,7 @@ import type { Thread } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { TaskOptions } from "./task-list";
 
-type MailTask = Required<Omit<QuickDraft, "description">> & { threadId: string; description?: string };
+type MailTask = Required<Pick<QuickDraft, "text" | "date" | "listId" | "priority">> & { threadId: string; description?: string };
 const useSheet = create<{ draft: MailTask | null; original: MailTask | null }>(() => ({ draft: null, original: null }));
 const close = () => useSheet.setState({ draft: null, original: null });
 const owner = () => LIVE ? useMail.getState().user?.id : undefined;

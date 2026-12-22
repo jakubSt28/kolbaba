@@ -20,6 +20,7 @@ import { newListId, newTaskId, type Task, type TaskList, type TaskPatch, type Ta
 export interface QuickDraft {
   text: string;
   description?: string;
+  literalEnding?: string;
   date?: Pick<Task, "due" | "time" | "repeat">;
   priority?: Task["priority"];
   listId?: string | null;

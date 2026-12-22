@@ -13,6 +13,18 @@ export const clockOf = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}
 /** The day `n` days from `now`, as YYYY-MM-DD. */
 export const dayFrom = (now: Date, n: number) => dayKey(addDays(startOfDay(now), n));
 
+/** Never prefill an elapsed hour on today's date, or change an explicitly chosen day. */
+export function suggestTaskTime(now: Date, due: string | null) {
+  const today = dayFrom(now, 0);
+  if (now.getHours() === 23) {
+    if (!due) return { due: dayFrom(now, 1), time: "00:00" };
+    return { due, time: due === today ? "23:59" : "23:00" };
+  }
+  const next = new Date(now);
+  next.setHours(now.getHours() + 1, 0, 0, 0);
+  return { due: due ?? today, time: clockOf(next) };
+}
+
 /** Whole days from today to the task's day (negative: before today). */
 export function daysAway(due: string, now: Date) {
   return Math.round((parseDay(due).getTime() - startOfDay(now).getTime()) / 86_400_000);
@@ -313,4 +325,13 @@ export function parseQuickAdd(text: string, now: Date, defaultDue?: string | nul
   }
   if (out.time && !out.due) out.due = defaultDue ?? dayFrom(now, 0);
   return { title: words.join(" "), ...out };
+}
+
+/** Only opt out for the recognized words in this draft. A new ending can still set a date. */
+export function quickPreview(text: string, now: Date, defaultDue: string | null, literalEnding?: string) {
+  const suggested = parseQuickAdd(text, now, defaultDue);
+  const title = text.trim().replace(/\s+/g, " ");
+  const ending = title.slice(suggested.title.length).trimStart();
+  const literal = !!ending && ending === literalEnding;
+  return { ending, literal, parsed: literal ? { title } : suggested };
 }

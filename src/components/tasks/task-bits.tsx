@@ -8,7 +8,7 @@ import { addMonths, dayKey, formatMonth, monthGrid, parseDay, sameDay, startOfMo
 import { useTasks } from "@/lib/tasks/store";
 import { confirmAction } from "../confirm";
 import { intlLocale, t, tn } from "@/lib/i18n";
-import { clockOf, dayFrom, priorityLabel } from "@/lib/tasks/logic";
+import { dayFrom, priorityLabel, suggestTaskTime } from "@/lib/tasks/logic";
 import { repeatChoices, ruleLabel } from "@/lib/tasks/repeat";
 import { PRIORITIES, type Priority, type Task, type TaskList } from "@/lib/tasks/types";
 import { useNow } from "@/lib/use-now";
@@ -225,6 +225,12 @@ function DatePanel({ value, onDone }: { value: DueValue; onDone: (v: DueValue | 
   const [month, setMonth] = useState(() => startOfMonth(value.due ? parseDay(value.due) : now));
   const [timeOpen, setTimeOpen] = useState(!!value.time);
   const days = monthGrid(month);
+  const timeLabel = (
+    <>
+      <Clock size={16} className="shrink-0 text-ink-3" />
+      <span className="flex-1 text-[13.5px] text-ink-2">{t("Time")}</span>
+    </>
+  );
   const picked = draft.due ? parseDay(draft.due) : null;
   const quick: { label: string; icon: ReactNode; due: string }[] = [
     { label: t("Today"), icon: <Sun size={19} strokeWidth={1.8} />, due: dayFrom(now, 0) },
@@ -307,44 +313,45 @@ function DatePanel({ value, onDone }: { value: DueValue; onDone: (v: DueValue | 
       </div>
 
       <div className="mt-2 border-t border-line pt-2">
-        <div className="flex h-9 items-center gap-2.5 rounded-[10px] px-1.5">
-          <Clock size={16} className="shrink-0 text-ink-3" />
-          <span className="flex-1 text-[13.5px] text-ink-2">{t("Time")}</span>
-          {timeOpen || draft.time ? (
-            <>
-              <input
-                type="time"
-                aria-label={t("Time")}
-                autoFocus={!value.time}
-                value={draft.time ?? ""}
-                onChange={(e) => setDraft((d) => ({ ...d, due: d.due ?? dayFrom(now, 0), time: e.target.value || null }))}
-                className="h-8 rounded-[8px] bg-hover px-2 text-[13.5px] max-[899px]:text-[16px] text-ink tabular-nums outline-none focus:shadow-[inset_0_0_0_1px_var(--accent)]"
-              />
-              <button
-                onClick={() => {
-                  setTimeOpen(false);
-                  setDraft((d) => ({ ...d, time: null }));
-                }}
-                aria-label={t("No time")}
-                className="flex size-7 max-[899px]:size-10 items-center justify-center rounded-[8px] text-ink-3 hover:bg-hover hover:text-ink"
-              >
-                <X size={14} />
-              </button>
-            </>
-          ) : (
+        {timeOpen || draft.time ? (
+          <div className="flex h-9 items-center gap-2.5 px-1.5 pointer-coarse:h-11">
+            {timeLabel}
+            <input
+              type="time"
+              aria-label={t("Time")}
+              autoFocus={!value.time}
+              value={draft.time ?? ""}
+              onChange={(e) => {
+                const time = e.currentTarget.value || null;
+                setDraft((d) => ({ ...d, due: d.due ?? dayFrom(now, 0), time }));
+              }}
+              className="h-8 pointer-coarse:h-11 rounded-[8px] bg-hover px-2 text-[13.5px] max-[899px]:text-[16px] text-ink tabular-nums outline-none focus:shadow-[inset_0_0_0_1px_var(--accent)]"
+            />
             <button
               onClick={() => {
-                setTimeOpen(true);
-                // A time is on a day: today, unless one is picked.
-                setDraft((d) => ({ ...d, due: d.due ?? dayFrom(now, 0), time: nextHour(now) }));
+                setTimeOpen(false);
+                setDraft((d) => ({ ...d, time: null }));
               }}
-              className="flex h-8 items-center gap-1 rounded-[8px] px-2 text-[13px] text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+              aria-label={t("No time")}
+              className="flex size-7 max-[899px]:size-11 items-center justify-center rounded-[8px] text-ink-3 hover:bg-hover hover:text-ink"
             >
-              {t("Add")}
-              <ChevronRight size={14} />
+              <X size={14} />
             </button>
-          )}
-        </div>
+          </div>
+        ) : (
+          <button
+            onClick={() => {
+              setTimeOpen(true);
+              setDraft((d) => ({ ...d, ...suggestTaskTime(now, d.due) }));
+            }}
+            aria-label={t("Add time")}
+            className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-1.5 text-left text-[13px] text-accent-text transition-colors hover:bg-hover pointer-coarse:h-11"
+          >
+            {timeLabel}
+            {t("Add")}
+            <ChevronRight size={14} />
+          </button>
+        )}
       </div>
 
       <RepeatRow draft={draft} onChange={(repeat) => setDraft((d) => ({ ...d, due: d.due ?? dayFrom(now, 0), repeat }))} />
@@ -373,7 +380,7 @@ function RepeatRow({ draft, onChange }: { draft: DueValue; onChange: (repeat: st
   const known = choices.some((c) => c.rule === draft.repeat);
   return (
     <DropdownMenu.Root modal={false}>
-      <DropdownMenu.Trigger className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-1.5 text-left outline-none transition-colors hover:bg-hover data-[state=open]:bg-hover">
+      <DropdownMenu.Trigger className="flex h-9 pointer-coarse:h-11 w-full items-center gap-2.5 rounded-[10px] px-1.5 text-left outline-none transition-colors hover:bg-hover data-[state=open]:bg-hover">
         <Repeat size={16} className="shrink-0 text-ink-3" />
         <span className="flex-1 text-[13.5px] text-ink-2">{t("Repeat")}</span>
         <span className={cn("max-w-[150px] truncate text-[13px]", draft.repeat ? "text-accent-text" : "text-ink-3")}>{draft.repeat ? ruleLabel(draft.repeat, draft.due) : t("Doesn't repeat")}</span>
@@ -397,10 +404,4 @@ function RepeatRow({ draft, onChange }: { draft: DueValue; onChange: (repeat: st
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
   );
-}
-
-/** The next full hour: where a new time starts. */
-function nextHour(now: Date) {
-  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Math.min(23, now.getHours() + 1));
-  return clockOf(next);
 }

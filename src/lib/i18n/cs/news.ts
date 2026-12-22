@@ -2,6 +2,9 @@ import type { Dictionary } from "..";
 
 /** What's new and tips (src/lib/whats-new.ts). */
 export const news: Dictionary = {
+  "Keep words like “tomorrow” in a task title": "Slova jako „zítra“ můžeš nechat v názvu úkolu",
+  "When Kolbaba recognizes a date, time or priority at the end of a new task, tap “Keep in title” to save those words as written. Tap “Use suggestion” to apply them again.":
+    "Když Kolbaba na konci nového úkolu rozpozná datum, čas nebo prioritu, klepnutím na „Ponechat v názvu“ uložíš celý text. Volbou „Použít návrh“ můžeš rozpoznané údaje znovu nastavit.",
   "Add a description as you create a task": "Popis přidáš rovnou při zadávání úkolu",
   "On your phone, tap the lines above the keyboard to add details. If the title is too long, move the text to the description and edit the suggested title. If a task fails to save, you can edit it before trying again.":
     "Na mobilu klepni na ikonu řádků nad klávesnicí a dopiš podrobnosti. Příliš dlouhý text můžeš přesunout do popisu a upravit navržený název. Když se úkol neuloží, můžeš ho před dalším pokusem opravit.",

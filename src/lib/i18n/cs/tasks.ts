@@ -84,6 +84,9 @@ export const tasks: Dictionary = {
   "Next month@@due": "Příští měsíc",
   "This month": "Tento měsíc",
   Time: "Čas",
+  "Add time": "Přidat čas",
+  "Keep in title": "Ponechat v názvu",
+  "Use suggestion": "Použít návrh",
   "No time": "Bez času",
   OK: "OK",
 

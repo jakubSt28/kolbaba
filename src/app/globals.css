@@ -465,7 +465,8 @@ button:hover > .task-check:not([data-on]) {
   max-height: calc(var(--visible-height, 100dvh) - max(8px, env(safe-area-inset-top)) - 66px);
 }
 :root[data-keyboard] [data-quick-add] {
-  max-height: clamp(44px, calc(var(--visible-height, 100dvh) - 155px), 84px);
+  /* Leave room for the suggestion, description, actions and sheet padding. */
+  max-height: clamp(44px, calc(var(--visible-height, 100dvh) - 164px), 84px);
 }
 /* Only the composer moves with the keyboard. Leave the dimmed list where it was. */
 :root[data-keyboard] .app-shell[data-adding-task] {

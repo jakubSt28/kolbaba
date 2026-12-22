@@ -4,12 +4,12 @@ import { AlignLeft, ArchiveRestore, ArrowUp, CalendarDays, Check, ChevronDown, C
 import { animate, motion, useMotionValue, useMotionValueEvent, useTransform } from "motion/react";
 import { ContextMenu, Dialog, DropdownMenu } from "radix-ui";
 import { flushSync } from "react-dom";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { create } from "zustand";
 import { t, tn } from "@/lib/i18n";
 import { DESCRIPTION_HTML_LIMIT, descriptionHtml } from "@/lib/tasks/description";
 import { DraftDescription } from "./draft-description";
-import { dayFrom, dropPlace, droppedInto, dueLabel, isOverdue, parseQuickAdd, priorityLabel, sectionsOf, type TaskSection } from "@/lib/tasks/logic";
+import { dayFrom, dropPlace, droppedInto, dueLabel, isOverdue, quickPreview, priorityLabel, sectionsOf, type TaskSection } from "@/lib/tasks/logic";
 import { canReorder, categoriesOf, isFolded, pickedWith, sortOf, useTasks, useTaskDraft, type QuickDraft, type BulkPatch } from "@/lib/tasks/store";
 import { PRIORITIES, TASK_TITLE_LIMIT, TRASH_DAYS, type Priority, type Task, type TaskView } from "@/lib/tasks/types";
 import { useNow } from "@/lib/use-now";
@@ -436,8 +436,8 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
   }, [text]);
 
   const base = draft.date ?? { due: view === "inbox" ? null : dayFrom(now, 0), time: null, repeat: null };
-  const parsed = parseQuickAdd(text, now, base.due);
-  const date = parsed.due !== undefined ? { due: parsed.due, time: parsed.time ?? null, repeat: base.repeat } : base;
+  const { ending, literal, parsed } = quickPreview(text, now, base.due, draft.literalEnding);
+  const date = parsed.due !== undefined ? { due: parsed.due, time: parsed.time ?? base.time, repeat: base.repeat } : base;
   const priority = parsed.priority ?? draft.priority ?? 0;
   const tooLong = parsed.title.length > TASK_TITLE_LIMIT;
   const missingList = listId !== null && !list;
@@ -452,9 +452,18 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
       input.current?.focus({ preventScroll: true });
     }
   };
-  // Move recognized suffixes into the controls so a later manual choice always wins.
   const pick = (patch: Partial<QuickDraft>) => {
-    useTaskDraft.setState({ text: parsed.title, date, priority, listId, ...patch });
+    // A category change must not consume the typed date. Commit a suggestion only
+    // when the user explicitly replaces a recognized date or priority.
+    const overrides = (patch.date && parsed.due !== undefined) ||
+      (patch.priority !== undefined && parsed.priority !== undefined);
+    if (overrides) {
+      // The remaining title can itself end in a day (e.g. "Compare today tomorrow").
+      const remaining = quickPreview(parsed.title, now, base.due).ending;
+      useTaskDraft.setState({ text: parsed.title, literalEnding: remaining || undefined, date, priority, listId, ...patch });
+    } else {
+      useTaskDraft.setState({ date: base, priority: draft.priority ?? 0, listId, ...patch });
+    }
     if (!mobile || !parsed.title) requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
   };
 
@@ -496,7 +505,12 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
           value={text}
           onChange={(e) => {
             const value = e.target.value.replace(/[ \t]*[\r\n]+[ \t]*/g, " ");
-            useTaskDraft.setState(value || draft.description || draft.priority !== undefined ? { ...draft, text: value, date: base, listId } : { text: "" }, true);
+            // Make room for the next task. A later retry or network response still gets its own receipt.
+            if (mobile && useTasks.getState().lastAdded) useTasks.setState({ lastAdded: null });
+            const literalEnding = draft.literalEnding && value.trimEnd().replace(/\s+/g, " ").endsWith(draft.literalEnding)
+              ? draft.literalEnding : undefined;
+            useTaskDraft.setState(value || draft.description || draft.priority !== undefined
+              ? { ...draft, text: value, literalEnding, date: base, listId } : { text: "" }, true);
           }}
           onKeyDown={(e) => {
             if (!mobile && e.key === "Escape") e.currentTarget.blur();
@@ -510,7 +524,7 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
           aria-label={t("New task")}
           aria-invalid={tooLong}
           data-quick-add
-          className={cn("block max-h-28 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-3 leading-5 text-ink outline-none placeholder:text-ink-3", mobile ? "min-h-16 px-1.5 text-[17px] caret-accent" : "text-[14px]")}
+          className={cn("block max-h-28 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-3 leading-5 text-ink outline-none placeholder:text-ink-3", mobile ? cn("px-1.5 text-[17px] caret-accent", ending ? "min-h-11" : "min-h-16") : "text-[14px]")}
         />
         {mobile && <Dialog.Close type="button" aria-label={t("Close")} className="flex size-11 shrink-0 items-center justify-center rounded-full text-ink-3 hover:bg-hover"><X size={18} /></Dialog.Close>}
         {!mobile && ready && (
@@ -519,6 +533,23 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
           </button>
         )}
       </div>
+      {ending && (
+        <button
+          type="button"
+          className="flex min-h-11 w-full items-center gap-2 rounded-lg px-1.5 text-[13px] hover:bg-hover"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            useTaskDraft.setState({ literalEnding: literal ? undefined : ending });
+            input.current?.focus({ preventScroll: true });
+          }}
+        >
+          <span className="truncate rounded-md bg-accent-soft px-1.5 py-1 text-accent-text">{ending}</span>
+          <span className="ml-auto flex shrink-0 items-center gap-1 font-medium text-ink-2">
+            {literal ? <Check size={15} /> : <Undo2 size={15} />}
+            {literal ? t("Use suggestion") : t("Keep in title")}
+          </span>
+        </button>
+      )}
       <DraftDescription title={parsed.title} description={draft.description} tooLarge={tooLarge} change={changeDescription} />
       <div className={cn(
         "items-center gap-1",
@@ -560,13 +591,14 @@ export function TaskOptions({ date, priority, listId, pick, compact }: {
   const lists = useTasks((s) => s.lists);
   const list = lists.find((l) => l.id === listId);
   const loaded = useTasks((s) => s.ready || s.loadFailed);
+  const dateId = useId();
   const label = list?.name ?? (listId === null ? t("No category") : loaded ? t("Choose a category") : t("Loading…"));
   return (
     <>
       <DatePicker value={date} onChange={(value) => pick({ date: value })}>
-        <button type="button" aria-label={t("Date")} className={cn("flex h-11 min-w-0 items-center gap-1.5 rounded-lg px-2 hover:bg-hover", compact && "order-[-2] min-w-[72px] font-medium max-[375px]:px-1", isOverdue({ ...date, completedAt: null }, now) ? "text-danger" : "text-accent-text")}>
+        <button type="button" aria-label={t("Date")} aria-describedby={dateId} className={cn("flex h-11 min-w-0 items-center gap-1.5 rounded-lg px-2 hover:bg-hover", compact && "order-[-2] min-w-[72px] font-medium max-[375px]:px-1", isOverdue({ ...date, completedAt: null }, now) ? "text-danger" : "text-accent-text")}>
           <CalendarDays size={compact ? 18 : 16} className="shrink-0" />
-          <span className={compact ? "line-clamp-2 text-left leading-4" : "truncate"}>{date.due ? dueLabel(date, now) : t("No date")}</span>
+          <span id={dateId} className={compact ? "line-clamp-2 text-left leading-4" : "truncate"}>{date.due ? dueLabel(date, now) : t("No date")}</span>
           {date.repeat && <Repeat size={12} />}
         </button>
       </DatePicker>
