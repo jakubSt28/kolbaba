@@ -202,7 +202,7 @@ export function sectionsOf(all: Task[], view: TaskView, sort: TaskSort, now: Dat
 
   const open = tasks.filter((x) => inView(x, view, now));
   const late = open.filter((x) => x.due && x.due < today);
-  const later = open.filter((x) => !late.includes(x));
+  const later = open.filter((x) => !x.due || x.due >= today);
 
   if (view === "today" || view === "next7") {
     add({ key: "overdue", title: t("Overdue"), tasks: late });
@@ -277,6 +277,10 @@ export function longDueLabel(task: Pick<Task, "due" | "time">, now: Date) {
 
 const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 
+const WEEKDAYS: Record<string, number> = {
+  sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6,
+  nedeli: 0, pondeli: 1, utery: 2, stredu: 3, ctvrtek: 4, patek: 5, sobotu: 6,
+};
 const DAY_WORDS: Record<string, number> = { today: 0, dnes: 0, tomorrow: 1, zitra: 1, pozitri: 2 };
 const PRIORITY_WORDS: Record<string, Priority> = { "!high": 3, "!vysoka": 3, "!medium": 2, "!stredni": 2, "!low": 1, "!nizka": 1 };
 
@@ -285,21 +289,28 @@ const PRIORITY_WORDS: Record<string, Priority> = { "!high": 3, "!vysoka": 3, "!m
  * TickTick reads them. "Call the plumber tomorrow 9:00 !high" is due tomorrow at nine, high
  * priority. Only the end is read, so "Tell her I'm not coming today, after all" keeps its words.
  */
-export function parseQuickAdd(text: string, now: Date): { title: string; due?: string; time?: string; priority?: Priority } {
+export function parseQuickAdd(text: string, now: Date, defaultDue?: string | null): { title: string; due?: string; time?: string; priority?: Priority } {
   const words = text.trim().split(/\s+/).filter(Boolean);
   const out: { due?: string; time?: string; priority?: Priority } = {};
   while (words.length > 1) {
     const word = fold(words[words.length - 1]);
-    const clock = /^(\d{1,2})[:.](\d{2})$/.exec(word);
-    // "at 9:00", "v 9:00": the little word before a time goes with it.
-    const before = (word === "at" || word === "v" || word === "ve") && out.time !== undefined && words.length > 2;
-    if (word in DAY_WORDS && out.due === undefined) out.due = dayFrom(now, DAY_WORDS[word]);
-    else if (word in PRIORITY_WORDS && out.priority === undefined) out.priority = PRIORITY_WORDS[word];
-    else if (clock && Number(clock[1]) < 24 && Number(clock[2]) < 60 && out.time === undefined) out.time = `${pad(Number(clock[1]))}:${clock[2]}`;
-    else if (!before) break;
+    const prev = fold(words[words.length - 2]);
+    const withTime = /^(v|ve|at)$/.test(prev) && words.length > 2;
+    const clock = /^(\d{1,2})(?:([:.])(\d{2}))?$/.exec(word);
+    const weekday = WEEKDAYS[word];
+    if (Object.hasOwn(DAY_WORDS, word) && out.due === undefined) out.due = dayFrom(now, DAY_WORDS[word]);
+    else if (Object.hasOwn(WEEKDAYS, word) && out.due === undefined && words.length > 2 && /^(v|ve|on)$/.test(prev)) {
+      out.due = dayFrom(now, (weekday - now.getDay() + 7) % 7 || 7);
+      words.pop();
+    } else if (Object.hasOwn(PRIORITY_WORDS, word) && out.priority === undefined) out.priority = PRIORITY_WORDS[word];
+    else if (clock && !out.time && Number(clock[1]) < 24 && Number(clock[3] ?? 0) < 60 &&
+      (withTime || clock[2] === ":" || (clock[2] === "." && Object.hasOwn(DAY_WORDS, prev)))) {
+      // Keep bare numbers and dotted versions like "release 2.10" in the title.
+      out.time = `${pad(Number(clock[1]))}:${clock[3] ?? "00"}`;
+      if (withTime) words.pop();
+    } else break;
     words.pop();
   }
-  // A time without a day is today's.
-  if (out.time && !out.due) out.due = dayFrom(now, 0);
+  if (out.time && !out.due) out.due = defaultDue ?? dayFrom(now, 0);
   return { title: words.join(" "), ...out };
 }

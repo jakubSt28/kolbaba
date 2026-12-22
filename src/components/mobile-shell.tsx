@@ -395,8 +395,8 @@ function ListScreen({ onPickMailbox, inView }: { onPickMailbox: () => void; inVi
           )}
         </div>
 
-        {folder === "inbox" && <InstallBanner mobile />}
-        {folder === "inbox" && <NotifyBanner mobile />}
+        {!searching && folder === "inbox" && <InstallBanner mobile />}
+        {!searching && folder === "inbox" && <NotifyBanner mobile />}
         {folder === "inbox" && <ScreenerBanner mobile />}
         {folder === "inbox" && <AwayBanner mobile />}
         <OfflineBanner mobile />

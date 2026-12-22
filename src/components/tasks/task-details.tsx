@@ -21,7 +21,7 @@ import { FormatBubble } from "../editor/composer";
 import { settle } from "../editor/settle";
 import { SlashCommand } from "../editor/slash-command";
 import { menuContentClass, menuItemClass } from "../ui";
-import { DatePicker, ListIcon, PriorityFlag, PriorityMenu, TaskCheck } from "./task-bits";
+import { confirmTaskDeletion, DatePicker, ListIcon, PriorityFlag, PriorityMenu, TaskCheck } from "./task-bits";
 import { ListChoices } from "./task-list";
 
 const formatDate = (ms: number) => new Intl.DateTimeFormat(intlLocale(), { day: "numeric", month: "long", year: "numeric" }).format(new Date(ms));
@@ -45,7 +45,7 @@ function Nothing() {
 
 function Details({ task, mobile, onBack }: { task: Task; mobile?: boolean; onBack?: () => void }) {
   const now = new Date(useNow());
-  const { update, complete, remove, restore, destroy } = useTasks.getState();
+  const { update, complete, remove, restore } = useTasks.getState();
   const trashed = task.deletedAt !== null;
   const done = task.completedAt !== null;
   const overdue = isOverdue(task, now);
@@ -94,7 +94,7 @@ function Details({ task, mobile, onBack }: { task: Task; mobile?: boolean; onBac
                   <DropdownMenu.Item className={menuItemClass} onSelect={() => restore(task.id)}>
                     <ArchiveRestore size={14} /> {t("Restore")}
                   </DropdownMenu.Item>
-                  <DropdownMenu.Item className={menuItemClass} onSelect={() => destroy(task.id)}>
+                  <DropdownMenu.Item className={menuItemClass} onSelect={() => confirmTaskDeletion([task.id])}>
                     <Trash2 size={14} /> {t("Delete forever")}
                   </DropdownMenu.Item>
                 </>
@@ -261,7 +261,7 @@ function Notes({ task, readOnly, focusRef }: { task: Task; readOnly: boolean; fo
     ],
     content: task.notes,
     onMount: settle,
-    editorProps: { attributes: { class: "editor-root min-h-[160px] outline-none", spellcheck: "true" }, handleDOMEvents: { click: openLink } },
+    editorProps: { attributes: { "aria-label": t("Task description"), class: "editor-root min-h-[160px] outline-none", spellcheck: "true" }, handleDOMEvents: { click: openLink } },
     onUpdate: ({ editor }) => {
       pending.current = editor.isEmpty ? "" : editor.getHTML();
       if (!counted.current) {

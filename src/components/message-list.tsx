@@ -362,7 +362,7 @@ export function BundleRow({ bundle, renderRow, mobile = false }: { bundle: Bundl
           mobile && "rounded-none px-4 py-3",
         )}
       >
-        {unread > 0 && <span className="absolute top-1/2 left-0.5 size-[7px] -translate-y-1/2 rounded-full bg-accent" aria-label={t("Unread")} />}
+        {unread > 0 && <span role="img" className="absolute top-1/2 left-0.5 size-[7px] -translate-y-1/2 rounded-full bg-accent" aria-label={t("Unread")} />}
         <span className="hue-tint flex size-9 shrink-0 items-center justify-center rounded-full" style={hueStyle(look.hue)}>
           <Icon size={16} />
         </span>
@@ -460,7 +460,7 @@ export function PinnedFoldRow({ hidden, open, mobile = false }: { hidden: Thread
         mobile && "rounded-none border-t border-line px-4 py-2.5",
       )}
     >
-      {unread > 0 && <span className="absolute top-1/2 left-0.5 size-[7px] -translate-y-1/2 rounded-full bg-accent" aria-hidden />}
+      {unread > 0 && <span role="img" className="absolute top-1/2 left-0.5 size-[7px] -translate-y-1/2 rounded-full bg-accent" aria-hidden />}
       <span className="flex w-9 shrink-0 justify-center" aria-hidden>
         {[...faces.values()].map((f, i) => (
           <Avatar key={f.person.email} person={f.person} logo={f.logo} size={18} className={cn("shadow-[0_0_0_1.5px_var(--pin-soft)]", i > 0 && "-ml-[9px]")} />
@@ -565,8 +565,8 @@ export function MessageList() {
         className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-3"
       >
         {touch && <PullIndicator pull={pull} refreshing={refreshing} />}
-        {folder === "inbox" && <InstallBanner />}
-        {folder === "inbox" && <NotifyBanner />}
+        {!searching && folder === "inbox" && <InstallBanner />}
+        {!searching && folder === "inbox" && <NotifyBanner />}
         {folder === "inbox" && <ScreenerBanner />}
         {folder === "inbox" && <AwayBanner />}
         <OfflineBanner />
@@ -797,7 +797,7 @@ export function ListHeader({ compact }: { compact?: boolean }) {
         CATEGORY_VIEWS[folder],
       ).length
     : 0;
-  const detail =
+  const detail = query && folder === "inbox" ? tn(items.length, "{n} conversation", "{n} conversations") :
     folder === "inbox"
       ? unread
         ? tn(unread, "{n} unread", "{n} unread")
@@ -819,7 +819,7 @@ export function ListHeader({ compact }: { compact?: boolean }) {
           <div className="min-w-0">
             <h1 className="flex items-center gap-2 truncate text-[20px] font-semibold tracking-[-0.02em]">
               {account && <MailboxBadge icon={account.icon} hue={account.hue} image={account.image} size={22} />}
-              {folderLabel(folder)}
+              {query && folder === "inbox" ? t("Search") : folderLabel(folder)}
             </h1>
             <p className="truncate text-[12.5px] text-ink-3">
               {scopeLabel} · {detail}
@@ -1248,7 +1248,7 @@ const dotSpring = { type: "spring", stiffness: 620, damping: 22, mass: 0.5 } as 
 export function WarmMark({ active, className, size = 10 }: { active?: boolean; className?: string; size?: number }) {
   return (
     <Tooltip label={t("From someone you write with")} side="top">
-      <span className={cn("inline-flex translate-y-[-0.5px] align-middle", active ? "text-on-accent/85" : "text-warm", className)} aria-label={t("From someone you write with")}>
+      <span role="img" className={cn("inline-flex translate-y-[-0.5px] align-middle", active ? "text-on-accent/85" : "text-warm", className)} aria-label={t("From someone you write with")}>
         <svg width={size} height={size} viewBox="0 0 12 12" aria-hidden>
           <path
             fill="currentColor"
@@ -1328,10 +1328,7 @@ export const ThreadRow = memo(function ThreadRow({
 
   return (
     <div
-      role="button"
-      tabIndex={-1}
       data-thread-id={thread.id}
-      aria-pressed={onCheck ? checked : undefined}
       onClick={(e) => {
         if (onCheck && e.shiftKey) onCheck("range");
         else if (onCheck && (e.metaKey || e.ctrlKey)) onCheck("toggle");
@@ -1342,16 +1339,23 @@ export const ThreadRow = memo(function ThreadRow({
       onDoubleClick={() => onOpen(true)}
       onAuxClick={(e) => e.button === 1 && onOpen(true)}
       className={cn(
-        "group relative flex gap-3 rounded-[12px] px-2.5 transition-colors duration-100",
+        "group relative flex gap-3 rounded-[12px] px-2.5 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent transition-colors duration-100",
         compact ? "py-2" : "py-2.5",
         // On touch the row lights up under the finger, a beat late so scrolling doesn't flash every row.
         active ? "bg-accent text-on-accent" : checked ? "bg-accent-soft" : "hover:bg-hover [@media(pointer:coarse)]:active:bg-hover [@media(pointer:coarse)]:active:delay-75",
       )}
     >
+      <button
+        type="button"
+        className="sr-only"
+        aria-pressed={onCheck ? checked : undefined}
+        aria-label={`${counterpart.name || counterpart.email} · ${thread.subject || t("(no subject)")}`}
+      />
       <AnimatePresence initial={false}>
         {thread.unread && !active && (
           <motion.span
             key="unread"
+            role="img"
             initial={{ scale: 0 }}
             animate={{ scale: 1 }}
             exit={{ scale: 0, opacity: 0 }}
@@ -1397,7 +1401,7 @@ export const ThreadRow = memo(function ThreadRow({
           {/* All mailboxes: which one it came to, as that mailbox's own picture or icon. */}
           {scope === "all" && account && accounts.length > 1 && (
             <Tooltip label={t("To {mailbox}", { mailbox: account.name })} side="top">
-              <span className="inline-flex shrink-0" aria-label={t("To {mailbox}", { mailbox: account.name })}>
+              <span role="img" className="inline-flex shrink-0" aria-label={t("To {mailbox}", { mailbox: account.name })}>
                 <MailboxBadge
                   icon={account.icon}
                   hue={account.hue}
@@ -1621,10 +1625,7 @@ export function DraftRow({
   const compact = density === "compact";
   return (
     <div
-      role="button"
-      tabIndex={-1}
       data-thread-id={draft.id}
-      aria-pressed={onCheck ? checked : undefined}
       onClick={(e) => {
         if (onCheck && e.shiftKey) onCheck("range");
         else if (onCheck && (e.metaKey || e.ctrlKey)) onCheck("toggle");
@@ -1633,10 +1634,11 @@ export function DraftRow({
       }}
       onMouseDown={(e) => onCheck && e.shiftKey && e.preventDefault()}
       className={cn(
-        "group relative flex gap-3 rounded-[12px] px-2.5 py-2.5 transition-colors",
+        "group relative flex gap-3 rounded-[12px] px-2.5 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent py-2.5 transition-colors",
         active ? "bg-accent text-on-accent" : checked ? "bg-accent-soft" : "hover:bg-hover",
       )}
     >
+      <button type="button" className="sr-only" aria-pressed={onCheck ? checked : undefined} aria-label={draft.subject || t("(no subject)")} />
       {selectMode ? (
         <span className={cn("flex shrink-0 items-center justify-center", compact ? "w-7" : "mt-0.5 h-9 w-9")} aria-hidden>
           <span

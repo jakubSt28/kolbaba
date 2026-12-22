@@ -2,8 +2,7 @@ import { tk } from "./i18n";
 
 /**
  * What's new (newest first) and tips for what someone hasn't tried yet. Texts are English keys with
- * Czech in src/lib/i18n/cs/news.ts. A new release note goes on top with a new id: everyone who saw
- * an older one gets a small card once (src/components/news.tsx).
+ * Czech in src/lib/i18n/cs/news.ts. A new release note goes on top with a new id: an unread note gets a dot on the app icon.
  */
 
 export interface ReleaseNote {
@@ -65,6 +64,30 @@ export type NewsAction =
   | "tasks";
 
 export const RELEASE_NOTES: ReleaseNote[] = [
+  {
+    id: "2026-12-22-quick-tasks",
+    date: "2026-12-22",
+    icon: "tasks",
+    action: "tasks",
+    title: tk("Add a task and pick its category in one place"),
+    body: tk("On your phone, write the title and set the date, category and priority below it. You can switch to mail and come back to finish typing. If saving fails, the task stays available to retry. Tips and news now wait for you in the menu."),
+  },
+  {
+    id: "2026-12-22-task-search",
+    date: "2026-12-22",
+    icon: "tasks",
+    action: "tasks",
+    title: tk("Find a task by its title or description"),
+    body: tk("In Tasks, tap the magnifying glass on your phone or press ⌘K or Ctrl+K on your computer. Search includes completed tasks and looks across categories. In Trash, it only searches deleted tasks."),
+  },
+  {
+    id: "2026-12-22-calendar-drafts",
+    date: "2026-12-22",
+    icon: "calendar",
+    action: "calendar",
+    title: tk("Resume an event after closing it by accident"),
+    body: tk("Reopen the event form and choose Resume draft. When you paste a guest list, duplicate addresses are removed and incomplete ones stay in the field for you to fix."),
+  },
   {
     id: "2026-12-11-open-from-notification",
     date: "2026-12-11",
@@ -550,6 +573,3 @@ export const TIPS: Tip[] = [
 export function openTips(c: TipContext): Tip[] {
   return TIPS.filter((tip) => (!tip.only || (tip.only === "mobile") === c.mobile) && !tip.done(c));
 }
-
-/** A tip card at most every few days, and not in someone's first days. */
-export const TIP_EVERY_MS = 3 * 24 * 3600 * 1000;

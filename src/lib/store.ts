@@ -84,7 +84,7 @@ export interface Toast {
   duration: number;
   /** Show a draining bar — used for the undo-send window. */
   countdown?: boolean;
-  icon?: "eye" | "key" | "new" | "wifi-off" | "rule" | "palmtree";
+  icon?: "error" | "eye" | "key" | "new" | "wifi-off" | "rule" | "palmtree";
   /** A button other than Undo, e.g. "Copy" for a verification code. */
   action?: { label: string; run: () => void };
   /** Out of sight while a composer is on screen, and back when it's gone (it waits; it isn't dropped). */
@@ -325,8 +325,6 @@ export interface MailState {
   tried: string[];
   /** A feature was used (palette, snooze…): its tip is done. */
   markTried: (id: string) => void;
-  tipShownAt: number | null;
-  markTipShown: () => void;
   /** The sidebar is being rearranged (drag handles and show / put away switches). */
   sidebarEditing: boolean;
   setSidebarEditing: (editing: boolean) => void;
@@ -1435,7 +1433,6 @@ export const useMail = create<MailState>()(
                 // joined after the latest one has nothing new to hear about (and a mailbox to connect first).
                 newsSeen: boot.settings.newsSeen ?? ((boot.user.since ?? 0) >= Date.parse(RELEASE_NOTES[0].date) ? LATEST_NOTE : ""),
                 tried: boot.settings.tried ?? [],
-                tipShownAt: boot.settings.tipShownAt ?? null,
                 loadRemoteImages: boot.settings.loadRemoteImages ?? false,
                 imagesExplained: !!(boot.settings.imagesExplained || boot.settings.loadRemoteImages),
                 stamps: boot.settings.stamps ?? {},
@@ -2818,12 +2815,6 @@ export const useMail = create<MailState>()(
           if (!LIVE) return;
           clearTimeout(triedTimer);
           triedTimer = setTimeout(() => api.patch("/api/settings", { tried: get().tried.slice(-40) }).catch(() => {}), 1500);
-        },
-        tipShownAt: null,
-        markTipShown: () => {
-          const at = Date.now();
-          set({ tipShownAt: at });
-          if (LIVE) api.patch("/api/settings", { tipShownAt: at }).catch(() => {});
         },
         setScreener: (screener) => {
           set({ screener });

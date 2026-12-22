@@ -1,8 +1,8 @@
-import { and, count, desc, eq, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { tk } from "@/lib/i18n";
 import { cleanRule } from "@/lib/tasks/repeat";
-import { LIST_ID, TASK_ID, TRASH_DAYS, type Priority, type Task, type TaskList, type TasksPage } from "@/lib/tasks/types";
+import { LIST_ID, TASK_ID, TASK_TITLE_LIMIT, TRASH_DAYS, type Priority, type Task, type TaskList, type TasksPage } from "@/lib/tasks/types";
 import { db, schema } from "./db";
 import { HttpError } from "./http-error";
 import { cleanSignatureHtml } from "./mail/email-html";
@@ -22,7 +22,7 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
 const fields = {
-  title: z.string().max(500, { error: tk("That title is a little long") }).transform((s) => s.replace(/\s+/g, " ").trim()),
+  title: z.string().max(TASK_TITLE_LIMIT, { error: tk("That title is a little long") }).transform((s) => s.replace(/\s+/g, " ").trim()),
   notes: z.string().max(200_000),
   priority: z.number().int().min(0).max(3).transform((n) => n as Priority),
   due: day.nullable(),
@@ -194,10 +194,10 @@ export async function deleteTask(userId: string, id: string) {
   await db().delete(schema.tasks).where(mine(userId, id));
 }
 
-export async function emptyTrash(userId: string) {
+export async function emptyTrash(userId: string, ids: string[]) {
   await db()
     .delete(schema.tasks)
-    .where(and(eq(schema.tasks.userId, userId), isNotNull(schema.tasks.deletedAt)));
+    .where(and(eq(schema.tasks.userId, userId), isNotNull(schema.tasks.deletedAt), inArray(schema.tasks.id, ids)));
 }
 
 /* ----------------------------------- Lists ---------------------------------- */

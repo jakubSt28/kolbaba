@@ -2,12 +2,13 @@
 
 import { create } from "zustand";
 import { t, tn } from "../i18n";
-import { api, LIVE } from "../live";
+import { api, ApiError, LIVE } from "../live";
 import { useMail } from "../store";
 import { track } from "../usage";
 import { dayFrom, dropPlace, droppedInto, dueLabel, sortKeepsHand, splitEmoji, topOrder, type TaskSection } from "./logic";
 import { buildMockLists, buildMockTasks } from "./mock";
 import { nextDue } from "./repeat";
+import { forgetTask, recoverTasks, rememberTask } from "./unsaved";
 import { newListId, newTaskId, type Task, type TaskList, type TaskPatch, type TaskSort, type TaskView, type TasksPage } from "./types";
 
 /**
@@ -16,7 +17,23 @@ import { newListId, newTaskId, type Task, type TaskList, type TaskPatch, type Ta
  * in while the server is still saving it.
  */
 
+export interface QuickDraft {
+  text: string;
+  date?: Pick<Task, "due" | "time" | "repeat">;
+  priority?: Task["priority"];
+  listId?: string | null;
+}
+
+// Keep typing independent of every row subscribed to the task list.
+export const useTaskDraft = create<QuickDraft>(() => ({ text: "" }));
+
 interface TasksState {
+  loadFailed: boolean;
+  submissions: { task: Task; saving: boolean; reason?: string }[];
+  lastAdded: string | null;
+  recover: (owner: string) => void;
+  retry: (id: string) => void;
+  discard: (id: string) => void;
   /** Loaded (the prototype is from the start). */
   ready: boolean;
   tasks: Task[];
@@ -66,8 +83,8 @@ interface TasksState {
   complete: (id: string, done: boolean) => void;
   remove: (id: string) => void;
   restore: (id: string) => void;
-  destroy: (id: string) => void;
-  emptyTrash: () => void;
+  deleteTrashed: (ids: string[]) => void;
+  emptyTrash: (ids: string[]) => void;
   /** Dropped into a section, before `beforeId` (or at its end): its place, and what the section gives it (a day, a priority). */
   place: (id: string, section: TaskSection, beforeId: string | null) => void;
   setSort: (view: TaskView, sort: TaskSort) => void;
@@ -145,7 +162,11 @@ function send(id: string, request: () => Promise<unknown>, onError: () => void) 
   const next = (queues.get(id) ?? Promise.resolve())
     .then(request)
     .catch((err) => {
-      toast((err as Error).message || t("That didn't work. Try again."));
+      const offline = err instanceof ApiError && err.code === "offline";
+      useMail.getState().pushToast({
+        icon: offline ? "wifi-off" : "error",
+        message: offline ? t("You seem to be offline. Try again.") : (err as Error).message || t("That didn't work. Try again."),
+      });
       onError();
     })
     .finally(() => {
@@ -174,27 +195,117 @@ export const useTasks = create<TasksState>()((set, get) => {
     edits++;
     set((s) => ({ tasks: s.tasks.map((x) => (x.id === id ? applied(x, patch) : x)) }));
   };
-  // Something didn't save: what the server has is what's true.
+  // A stale response must never replace a more recent change, even on the first load.
   const resync = () => {
     edits++;
-    void load(true);
+    void load().catch(() => set({ loadFailed: true }));
   };
-  const load = async (force = false) => {
-    if (!LIVE) return;
-    const started = edits;
-    const page = await api.get<TasksPage>("/api/tasks");
-    // A change made meanwhile isn't in this answer yet: the next one will have it.
-    if (!force && (edits !== started || pending > 0)) return;
-    set({ tasks: page.tasks, lists: page.lists, moreCompleted: page.moreCompleted, ready: true });
-    const filter = knownFilter(get().filter, page.lists);
-    if (filter.length !== get().filter.length) {
-      set({ filter });
-      writeJson(FILTER_KEY, filter);
+  let loading: Promise<void> | undefined;
+  const load = () => {
+    if (!LIVE) return Promise.resolve();
+    if (loading) return loading;
+    set({ loadFailed: false });
+    const read = async () => {
+      for (;;) {
+        if (pending) await Promise.all(queues.values());
+        const started = edits;
+        const page = await api.get<TasksPage>("/api/tasks");
+        if (edits !== started || pending) continue;
+        const filter = knownFilter(get().filter, page.lists);
+        if (filter.length !== get().filter.length) writeJson(FILTER_KEY, filter);
+        const ids = new Set(page.tasks.map((x) => x.id));
+        const submissions = get().submissions.filter(({ task }) => {
+          if (!ids.has(task.id)) return true;
+          forgetTask(task.id);
+          return false;
+        });
+        set({ tasks: page.tasks, lists: page.lists, moreCompleted: page.moreCompleted, ready: true, filter, submissions });
+        return;
+      }
+    };
+    loading = read().finally(() => { loading = undefined; });
+    return loading;
+  };
+
+  // Keep each submission separate until acknowledged. A failed A cannot clear a later B,
+  // and a lost response can be retried safely (createTask returns the existing ID).
+  const submit = async (task: Task) => {
+    const { id, title, notes, priority, due, time, order, listId, repeat } = task;
+    if (LIVE) {
+      rememberTask(useMail.getState().user?.id, task);
+      set((s) => ({ submissions: [{ task, saving: true }, ...s.submissions.filter((x) => x.task.id !== id)] }));
+    }
+    try {
+      const saved = LIVE ? await api.post<Task>("/api/tasks", { id, title, notes, priority, due, time, order, listId, repeat }) : task;
+      // A refresh may already have confirmed this ID and the user may have edited it.
+      if (LIVE && !get().submissions.some((x) => x.task.id === id)) return;
+      edits++;
+      if (LIVE) forgetTask(id);
+      set((s) => ({
+        tasks: [saved, ...s.tasks.filter((x) => x.id !== id)],
+        submissions: s.submissions.filter((x) => x.task.id !== id),
+        lastAdded: id,
+      }));
+    } catch (err) {
+      const reason = err instanceof ApiError && err.status > 0 ? err.message : undefined;
+      set((s) => ({ submissions: s.submissions.map((x) => x.task.id === id ? { task, saving: false, reason } : x) }));
     }
   };
+
+  // Every item returns its own inverse, so Undo also covers mixed selections.
+  const finishTask = (task: Task) => {
+    const { id } = task;
+    const next = task.repeat && task.due ? nextDue(task.due, task.repeat, dayFrom(new Date(), 0)) : null;
+    if (!next) {
+      get().update(id, { completed: true });
+      return { next: null, undo: () => get().update(id, { completed: false }) };
+    }
+    // One time of a repeating task: a completed copy stays in Completed, the task moves on to its next day.
+    const copy: Task = { ...task, id: newTaskId(), repeat: null, completedAt: Date.now(), createdAt: Date.now() };
+    edits++;
+    set((s) => ({ tasks: [copy, ...s.tasks.map((x) => (x.id === id ? { ...x, due: next } : x))] }));
+    send(id, () => api.patch(`/api/tasks/${id}`, { due: next, doneId: copy.id }), resync);
+    const undo = () => {
+      edits++;
+      set((s) => ({ tasks: s.tasks.filter((x) => x.id !== copy.id).map((x) => (x.id === id ? { ...x, due: task.due } : x)) }));
+      send(
+        id,
+        async () => {
+          await api.del(`/api/tasks/${copy.id}`);
+          await api.patch(`/api/tasks/${id}`, { due: task.due });
+        },
+        resync,
+      );
+    };
+    return { next, undo };
+  };
+
   const sendList = (id: string, request: () => Promise<unknown>) => send(`list:${id}`, request, resync);
 
   return {
+    loadFailed: false,
+    submissions: [],
+    lastAdded: null,
+    recover: (owner) => {
+      const known = new Set(get().tasks.map((x) => x.id));
+      const waiting = new Set(get().submissions.map((x) => x.task.id));
+      const recovered = recoverTasks(owner).filter((task) => {
+        if (waiting.has(task.id)) return false;
+        if (!known.has(task.id)) return true;
+        forgetTask(task.id);
+        return false;
+      });
+      if (recovered.length) set((s) => ({ submissions: [...s.submissions, ...recovered.map((task) => ({ task, saving: false }))] }));
+    },
+    retry: (id) => {
+      const entry = get().submissions.find((x) => x.task.id === id);
+      if (entry && !entry.saving) void submit(entry.task);
+    },
+    discard: (id) => {
+      if (get().submissions.some((x) => x.task.id === id && x.saving)) return;
+      forgetTask(id);
+      set((s) => ({ submissions: s.submissions.filter((x) => x.task.id !== id) }));
+    },
     ready: !LIVE,
     tasks: LIVE ? [] : buildMockTasks(),
     lists: LIVE ? [] : buildMockLists(),
@@ -222,14 +333,14 @@ export const useTasks = create<TasksState>()((set, get) => {
       }
       if (!LIVE || get().ready) return;
       try {
-        await load(true);
-      } catch (err) {
-        toast((err as Error).message);
+        await load();
+      } catch {
+        set({ loadFailed: true });
       }
     },
     refresh: async () => {
-      if (!get().ready) return;
-      await load().catch(() => {});
+      if (!get().ready) return get().init();
+      await load().catch(() => set({ loadFailed: true }));
     },
     loadMore: async () => {
       const done = get().tasks.filter((x) => x.completedAt !== null && x.deletedAt === null);
@@ -240,8 +351,8 @@ export const useTasks = create<TasksState>()((set, get) => {
         const page = await api.get<TasksPage>(`/api/tasks?completedBefore=${oldest}`);
         const have = new Set(get().tasks.map((x) => x.id));
         set((s) => ({ tasks: [...s.tasks, ...page.tasks.filter((x) => !have.has(x.id))], moreCompleted: page.moreCompleted }));
-      } catch (err) {
-        toast((err as Error).message);
+      } catch {
+        useMail.getState().pushToast({ icon: "error", message: t("Couldn't load tasks.") });
       } finally {
         set({ loadingMore: false });
       }
@@ -299,17 +410,20 @@ export const useTasks = create<TasksState>()((set, get) => {
       toast(note, () => was.forEach((w) => get().update(w.id, w.patch)));
     },
     completeMany: (ids, done) => {
-      const tasks = get().tasks.filter((x) => ids.includes(x.id) && (x.completedAt === null) === done);
-      // A repeating task moves on to its next day, and says when that is.
-      const repeating = done ? tasks.filter((x) => x.repeat && x.due) : [];
-      for (const x of repeating) get().complete(x.id, true);
-      const plain = tasks.filter((x) => !repeating.includes(x)).map((x) => x.id);
-      if (!plain.length) return;
-      for (const id of plain) get().update(id, { completed: done });
-      if (!done) return;
+      const picked = new Set(ids);
+      const tasks = get().tasks.filter((x) => picked.has(x.id) && (x.completedAt === null) === done);
+      if (!tasks.length) return;
+      if (!done) {
+        for (const task of tasks) get().update(task.id, { completed: false });
+        return;
+      }
+      const changes = tasks.map(finishTask);
       track("taskDone");
-      const undo = () => plain.forEach((id) => get().update(id, { completed: false }));
-      toast(plain.length === 1 ? t("Task completed") : tn(plain.length, "{n} task completed", "{n} tasks completed"), undo);
+      const next = changes.length === 1 && changes[0].next;
+      const message = next
+        ? t("Done. Next time: {when}", { when: dueLabel({ due: next, time: tasks[0].time }, new Date()) })
+        : tasks.length === 1 ? t("Task completed") : tn(tasks.length, "{n} task completed", "{n} tasks completed");
+      toast(message, () => changes.forEach((change) => change.undo()));
     },
     removeMany: (ids) => {
       const gone = ids.filter((id) => get().tasks.some((x) => x.id === id && x.deletedAt === null));
@@ -328,21 +442,14 @@ export const useTasks = create<TasksState>()((set, get) => {
         time: null,
         completedAt: null,
         deletedAt: null,
-        order: topOrder(get().tasks),
+        order: topOrder([...get().tasks, ...get().submissions.map((x) => x.task)]),
         createdAt: Date.now(),
         listId: null,
         repeat: null,
         ...input,
       };
-      edits++;
-      set((s) => ({ tasks: [task, ...s.tasks] }));
       track("taskNew");
-      send(
-        task.id,
-        () =>
-          api.post("/api/tasks", { id: task.id, title: task.title, notes: task.notes, priority: task.priority, due: task.due, time: task.time, order: task.order, listId: task.listId, repeat: task.repeat }),
-        () => set((s) => ({ tasks: s.tasks.filter((x) => x.id !== task.id) })),
-      );
+      void submit(task);
       return task;
     },
 
@@ -355,50 +462,27 @@ export const useTasks = create<TasksState>()((set, get) => {
       send(id, () => api.patch(`/api/tasks/${id}`, patch), resync);
     },
 
-    complete: (id, done) => {
-      const task = get().tasks.find((x) => x.id === id);
-      if (!task) return;
-      const next = done && task.repeat && task.due && task.completedAt === null ? nextDue(task.due, task.repeat, dayFrom(new Date(), 0)) : null;
-      if (!next) {
-        get().update(id, { completed: done });
-        if (!done) return;
-        track("taskDone");
-        return toast(t("Task completed"), () => get().update(id, { completed: false }));
-      }
-      // One time of a repeating task: a completed copy stays in Completed, the task moves on to its next day.
-      const copy: Task = { ...task, id: newTaskId(), repeat: null, completedAt: Date.now(), createdAt: Date.now() };
-      edits++;
-      set((s) => ({ tasks: [copy, ...s.tasks.map((x) => (x.id === id ? { ...x, due: next } : x))] }));
-      track("taskDone");
-      send(id, () => api.patch(`/api/tasks/${id}`, { due: next, doneId: copy.id }), resync);
-      toast(t("Done. Next time: {when}", { when: dueLabel({ due: next, time: task.time }, new Date()) }), () => {
-        edits++;
-        set((s) => ({ tasks: s.tasks.filter((x) => x.id !== copy.id).map((x) => (x.id === id ? { ...x, due: task.due } : x)) }));
-        send(
-          id,
-          async () => {
-            await api.del(`/api/tasks/${copy.id}`);
-            await api.patch(`/api/tasks/${id}`, { due: task.due });
-          },
-          resync,
-        );
-      });
-    },
+    complete: (id, done) => get().completeMany([id], done),
     remove: (id) => {
       get().update(id, { deleted: true });
       if (get().selectedId === id) set({ selectedId: null });
       toast(t("Moved to Trash"), () => get().restore(id));
     },
     restore: (id) => get().update(id, { deleted: false }),
-    destroy: (id) => {
-      edits++;
-      set((s) => ({ tasks: s.tasks.filter((x) => x.id !== id), selectedId: s.selectedId === id ? null : s.selectedId }));
-      send(id, () => api.del(`/api/tasks/${id}`), resync);
+    emptyTrash: (ids) => {
+      if (!get().filter.length) get().deleteTrashed(ids);
     },
-    emptyTrash: () => {
+    deleteTrashed: (ids) => {
+      const confirmed = new Set(ids);
+      const gone = get().tasks.filter((x) => x.deletedAt !== null && confirmed.has(x.id)).map((x) => x.id);
+      if (!gone.length) return;
+      const waiting = gone.map((id) => queues.get(id));
       edits++;
-      set((s) => ({ tasks: s.tasks.filter((x) => x.deletedAt === null), selectedId: null }));
-      send("trash", () => api.del("/api/tasks/trash"), resync);
+      set((s) => ({ tasks: s.tasks.filter((x) => x.deletedAt === null || !confirmed.has(x.id)), selectedId: null, checked: [] }));
+      send("trash", async () => {
+        await Promise.all(waiting);
+        await api.del("/api/tasks/trash", { ids: gone });
+      }, resync);
     },
 
     place: (id, section, beforeId) => {
@@ -407,7 +491,11 @@ export const useTasks = create<TasksState>()((set, get) => {
       const patch: TaskPatch = {};
       if (section.drop?.due !== undefined && section.drop.due !== task.due) patch.due = section.drop.due;
       if (section.drop?.priority !== undefined && section.drop.priority !== task.priority) patch.priority = section.drop.priority;
-      if (!!section.done !== (task.completedAt !== null)) patch.completed = !!section.done;
+      if (section.done && task.completedAt === null) {
+        track("taskDrag");
+        return get().complete(id, true);
+      }
+      if (!section.done && task.completedAt !== null) patch.completed = false;
       // Its place among the others, as far as the sort leaves that to the hand.
       const { sorts, view } = get();
       const orders = canReorder(sorts, view, section) ? (dropPlace(section.tasks, droppedInto(section, task), sortOf(sorts, view), beforeId)?.orders ?? {}) : {};
@@ -485,7 +573,7 @@ export const useTasks = create<TasksState>()((set, get) => {
         const result = await api.post<{ tasks: number; lists: number; skipped: number }>("/api/tasks/import", { csv, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
         track("taskImport");
         edits++;
-        await load(true);
+        await load();
         return result;
       } catch (err) {
         return (err as Error).message || t("That didn't work. Try again.");

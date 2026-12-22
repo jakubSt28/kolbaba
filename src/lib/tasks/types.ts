@@ -80,6 +80,7 @@ export interface TasksPage {
 
 /** Days in Trash before a task is gone for good. */
 export const TRASH_DAYS = 30;
+export const TASK_TITLE_LIMIT = 500;
 
 export const TASK_ID = /^tsk_[a-z0-9]{20}$/;
 

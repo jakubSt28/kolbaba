@@ -125,6 +125,7 @@ function greeting(d: Date) {
  * postcard. Below, how many emails didn't get to see when they were opened this week.
  */
 function EmptyReader() {
+  const searching = useMail((s) => !!s.query);
   const threads = useMail((s) => s.threads);
   const unread = useMemo(() => Object.values(threads).filter((t) => t.unread && t.folder === "inbox").length, [threads]);
   const items = useListItems();
@@ -136,6 +137,7 @@ function EmptyReader() {
   const trackers = useMail((s) => s.stats?.trackersWeek ?? 0);
   const loadStats = useMail((s) => s.loadStats);
   useEffect(() => void loadStats(), [loadStats]);
+  if (searching) return null;
   if (inboxZero)
     return (
       <div className="flex h-full items-center justify-center overflow-y-auto py-8 select-none">

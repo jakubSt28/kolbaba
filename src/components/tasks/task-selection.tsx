@@ -13,7 +13,7 @@ import { useTasks, type BulkPatch } from "@/lib/tasks/store";
 import { PRIORITIES } from "@/lib/tasks/types";
 import { cn } from "@/lib/utils";
 import { menuContentClass, spring, Tooltip } from "../ui";
-import { DatePicker, PriorityFlag, PriorityMenu } from "./task-bits";
+import { confirmTaskDeletion, DatePicker, PriorityFlag, PriorityMenu } from "./task-bits";
 import { keepShown, ListChoices, useSections } from "./task-list";
 
 /** The picked tasks that are still on screen. */
@@ -48,7 +48,7 @@ export function TaskSelectionBar({ ids }: { ids: string[] }) {
   const view = useTasks((s) => s.view);
   const hasLists = useTasks((s) => s.lists.some((l) => l.kind === "list"));
   const allDone = useTasks((s) => ids.every((id) => s.tasks.find((x) => x.id === id)?.completedAt != null));
-  const { update, completeMany, removeMany, restore, destroy, setChecked } = useTasks.getState();
+  const { update, completeMany, removeMany, restore, setChecked } = useTasks.getState();
   const [sheet, setSheet] = useState<SheetKind | null>(null);
 
   const finish = (run: () => void) => {
@@ -62,7 +62,7 @@ export function TaskSelectionBar({ ids }: { ids: string[] }) {
     view === "trash"
       ? [
           { label: t("Restore"), icon: ArchiveRestore, run: () => finish(() => ids.forEach(restore)) },
-          { label: t("Delete forever"), icon: Trash2, run: () => finish(() => ids.forEach(destroy)) },
+          { label: t("Delete forever"), icon: Trash2, run: () => confirmTaskDeletion(ids) },
         ]
       : [
           { label: t("Date"), icon: CalendarDays, run: () => setSheet("date") },
@@ -204,7 +204,7 @@ export function TaskSelectionPill() {
   const view = useTasks((s) => s.view);
   const hasLists = useTasks((s) => s.lists.some((l) => l.kind === "list"));
   const allDone = useTasks((s) => ids.every((id) => s.tasks.find((x) => x.id === id)?.completedAt != null));
-  const { updateMany, completeMany, removeMany, restore, destroy, setChecked } = useTasks.getState();
+  const { updateMany, completeMany, removeMany, restore, setChecked } = useTasks.getState();
   // A day, a priority or a category: the tasks stay picked, so another change can follow.
   const change = (patch: BulkPatch) => {
     updateMany(ids, patch);
@@ -234,7 +234,7 @@ export function TaskSelectionPill() {
                 <PillIcon label={t("Restore")} onClick={() => finish(() => ids.forEach(restore))}>
                   <ArchiveRestore size={15} />
                 </PillIcon>
-                <PillIcon label={t("Delete forever")} onClick={() => finish(() => ids.forEach(destroy))}>
+                <PillIcon label={t("Delete forever")} onClick={() => confirmTaskDeletion(ids)}>
                   <Trash2 size={15} />
                 </PillIcon>
               </>

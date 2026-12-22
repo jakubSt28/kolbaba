@@ -5,9 +5,10 @@ import { AnimatePresence, motion } from "motion/react";
 import { DropdownMenu } from "radix-ui";
 import { useEffect } from "react";
 import { useCalendar } from "@/lib/calendar/store";
+import { undoLatest } from "../toaster";
 import { useBackButton } from "@/lib/back-button";
 import { useSwipe } from "@/lib/gestures";
-import { t } from "@/lib/i18n";
+import { t, tn } from "@/lib/i18n";
 import { LIVE } from "@/lib/live";
 import { isFolded, sortOf, useTasks } from "@/lib/tasks/store";
 import type { TaskSort, TaskView } from "@/lib/tasks/types";
@@ -18,6 +19,7 @@ import { confirmAction } from "../confirm";
 import { Drawer, useDrawerSwipe } from "../mobile-shell";
 import { menuContentClass, menuItemClass, Tooltip } from "../ui";
 import { TaskPlusIcon } from "./task-bits";
+import { PhoneTaskSearch } from "./task-search";
 import { TaskDetails } from "./task-details";
 import { ListIconPickerHost } from "./list-icon-picker";
 import { FilterChips, shownIds, TaskList, useSections, useViewTitle } from "./task-list";
@@ -27,6 +29,10 @@ import { openTickTickImport, TickTickImportHost } from "./ticktick-import";
 /** Loaded when the tasks open, and fresh again on coming back to the window (another device may have changed them). */
 function useTasksData() {
   const open = useCalendar((s) => s.mode === "tasks");
+  const owner = useMail((s) => s.user?.id);
+  useEffect(() => {
+    if (LIVE && open && owner) useTasks.getState().recover(owner);
+  }, [open, owner]);
   useEffect(() => {
     if (!open) return;
     void useTasks.getState().init();
@@ -37,9 +43,12 @@ function useTasksData() {
       last = Date.now();
       void useTasks.getState().refresh();
     };
+    const reconnect = () => void useTasks.getState().refresh();
+    window.addEventListener("online", reconnect);
     window.addEventListener("focus", again);
     document.addEventListener("visibilitychange", again);
     return () => {
+      window.removeEventListener("online", reconnect);
       window.removeEventListener("focus", again);
       document.removeEventListener("visibilitychange", again);
     };
@@ -88,6 +97,10 @@ function useTasksShortcuts(enabled: boolean) {
         else s.removeMany(picked);
         return s.setChecked([]);
       }
+      if (key === "z" && undoLatest()) {
+        e.preventDefault();
+        return;
+      }
       if (key === "n" || key === "c") {
         if (s.view === "completed" || s.view === "trash") s.setView("inbox");
         s.focusAdd();
@@ -133,16 +146,25 @@ function ViewMenus({ view, round }: { view: TaskView; round?: boolean }) {
   const { setSort, setFolded, emptyTrash } = useTasks.getState();
   const button = round ? "glass press flex size-10 shrink-0 items-center justify-center rounded-full text-ink outline-none" : iconButton;
 
+  const filtered = useTasks((s) => s.filter.length > 0);
   if (view === "trash") {
-    if (!sections.length) return null;
+    if (filtered) {
+      return (
+        <button onClick={useTasks.getState().clearFilter} className="h-10 shrink-0 px-3 text-[13px] font-medium text-accent-text">
+          {t("Show all")}
+        </button>
+      );
+    }
+    const ids = sections.flatMap((section) => section.tasks.map((x) => x.id));
+    if (!ids.length) return null;
     return (
       <button
         onClick={() =>
           confirmAction({
             title: t("Empty Trash?"),
-            message: t("The tasks in Trash are deleted for good."),
+            message: tn(ids.length, "Permanently delete {n} task?", "Permanently delete {n} tasks?"),
             confirmLabel: t("Empty Trash"),
-            onConfirm: emptyTrash,
+            onConfirm: () => emptyTrash(ids),
           })
         }
         className={cn("flex shrink-0 items-center gap-1.5 text-[13px] font-medium text-ink-2 hover:text-ink", round ? "glass press h-10 rounded-full px-4" : "h-8 rounded-[9px] px-2.5 hover:bg-hover")}
@@ -253,6 +275,7 @@ export function MobileTasks() {
             <Menu size={19} />
           </button>
           <span className="flex-1" />
+          <PhoneTaskSearch />
           <ViewMenus view={view} round />
         </div>
       )}

@@ -2,13 +2,19 @@ import type { Dictionary } from "..";
 
 /** What's new and tips (src/lib/whats-new.ts). */
 export const news: Dictionary = {
+  "Add a task and pick its category in one place": "Kategorii vybereš rovnou při přidávání úkolu",
+  "On your phone, write the title and set the date, category and priority below it. You can switch to mail and come back to finish typing. If saving fails, the task stays available to retry. Tips and news now wait for you in the menu.":
+    "Na mobilu napiš název a pod ním vyber termín, kategorii a prioritu. Klidně si odskoč do pošty a úkol dopiš po návratu. Když se uložení nepovede, úkol zůstane po ruce a můžeš to zkusit znovu. Tipy a novinky na tebe počkají v nabídce.",
+  "Find a task by its title or description": "Najdi úkol podle názvu nebo popisu",
+  "In Tasks, tap the magnifying glass on your phone or press ⌘K or Ctrl+K on your computer. Search includes completed tasks and looks across categories. In Trash, it only searches deleted tasks.":
+    "V Úkolech klepni na lupu na telefonu nebo stiskni ⌘K nebo Ctrl+K na počítači. Hledání zahrnuje i dokončené úkoly ze všech kategorií. V koši hledáš jen mezi smazanými úkoly.",
+  "Resume an event after closing it by accident": "Vrať se k omylem zavřené události",
+  "Reopen the event form and choose Resume draft. When you paste a guest list, duplicate addresses are removed and incomplete ones stay in the field for you to fix.":
+    "Otevři znovu formulář a vyber Pokračovat v rozepsané události. Když vložíš seznam hostů, opakované adresy se sloučí a neúplné zůstanou v poli k opravě.",
   "What's new and tips": "Novinky a tipy",
   "What's new": "Co je nového",
   Tips: "Tipy",
-  Tip: "Tip",
   "Try it": "Vyzkoušet",
-  "See what's new": "Ukázat novinky",
-  "More tips": "Další tipy",
   "New@@news": "Novinky",
 
   // Release notes

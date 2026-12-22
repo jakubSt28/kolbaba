@@ -45,6 +45,8 @@ export const calendar: Dictionary = {
   Places: "Místa",
   "Open in maps": "Otevřít v mapách",
   Guests: "Hosté",
+  "Resume draft": "Pokračovat v rozepsané události",
+  "Check or remove the unfinished guest address.": "Oprav nebo odeber neúplnou adresu hosta.",
   "Add guests by email": "Přidej hosty e-mailem",
   "Add another guest": "Přidej dalšího hosta",
   "Guests get the invitation by email and can answer it from their own calendar.": "Hosté dostanou pozvánku e-mailem a odpoví na ni ze svého kalendáře.",

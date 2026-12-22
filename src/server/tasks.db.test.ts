@@ -91,7 +91,16 @@ describe("tasks", () => {
     await db().update(schema.tasks).set({ deletedAt: new Date(Date.now() - 31 * 86_400_000) }).where(eq(schema.tasks.id, old.id));
     await deleteTask(me, a.id);
     expect((await listTasks(me)).tasks.map((x) => x.title).sort()).toEqual(["B", "C"]);
-    await emptyTrash(me);
+    await emptyTrash(me, [b.id]);
+    expect((await listTasks(me)).tasks.map((x) => x.title)).toEqual(["C"]);
+    const theirs = await createTask(other, input({ title: "Other" }));
+    await updateTask(other, theirs.id, { deleted: true });
+    await updateTask(me, c.id, { deleted: false });
+    await emptyTrash(me, [c.id, theirs.id]);
+    expect((await listTasks(me)).tasks[0].id).toBe(c.id);
+    expect((await listTasks(other)).tasks[0].id).toBe(theirs.id);
+    await updateTask(me, c.id, { deleted: true });
+    await emptyTrash(me, [c.id]);
     expect((await listTasks(me)).tasks).toEqual([]);
   });
 

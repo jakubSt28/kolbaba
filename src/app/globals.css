@@ -45,13 +45,13 @@
   --glass-border: rgb(255 255 255 / 0.85);
   --ink: #141821;
   --ink-2: #4b5466;
-  --ink-3: #8790a2;
+  --ink-3: #575f71;
   --line: rgb(20 30 50 / 0.08);
   --hover: rgb(20 30 50 / 0.045);
   --selected: rgb(20 30 50 / 0.075);
   --success: oklch(0.62 0.14 160);
   --warning: oklch(0.74 0.15 70);
-  --danger: oklch(0.6 0.2 25);
+  --danger: oklch(0.54 0.19 25);
   /* Pinned mail: a sticky-note amber, the same in every accent. */
   --pin: oklch(0.7 0.16 62);
   --pin-soft: oklch(0.97 0.035 80);
@@ -88,7 +88,8 @@
   --glass-border: rgb(255 255 255 / 0.08);
   --ink: #eceff4;
   --ink-2: #a9b1c1;
-  --ink-3: #6d7588;
+  --ink-3: #939db1;
+  --danger: oklch(0.73 0.16 25);
   --line: rgb(255 255 255 / 0.07);
   --hover: rgb(255 255 255 / 0.045);
   --selected: rgb(255 255 255 / 0.08);
@@ -404,7 +405,7 @@ button:hover > .task-check:not([data-on]) {
 }
 
 /* While the app's code loads: on the phone it's the plain canvas the phone shell has. */
-@media (max-width: 767px) {
+@media (max-width: 899px) {
   :root .canvas.app-loading {
     background-image: none;
   }

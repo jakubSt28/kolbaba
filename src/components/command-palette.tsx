@@ -43,6 +43,8 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { TaskResults } from "./tasks/task-search";
+import { useCalendar } from "@/lib/calendar/store";
 import { t, tn } from "@/lib/i18n";
 import { folderInScope, folderLabel, lastMessage, threadCounterpart, useMail } from "@/lib/store";
 import type { Account, FolderId, Thread } from "@/lib/types";
@@ -126,6 +128,7 @@ function mailMatches(threads: Record<string, Thread>, accounts: Account[], query
 }
 
 function Palette({ onClose }: { onClose: () => void }) {
+  const tasks = useCalendar((s) => s.mode === "tasks");
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -162,6 +165,12 @@ function Palette({ onClose }: { onClose: () => void }) {
   return (
     <Command
       loop
+      filter={(value, search, keywords) => {
+        // Task results are already matched and ordered across categories, including their notes.
+        if (tasks && value.startsWith("task-hit-")) return 2;
+        if (tasks && value.startsWith("task-action-")) return 0.01;
+        return defaultFilter(value, search, keywords);
+      }}
       className="glass-strong overflow-hidden rounded-[20px]"
       onKeyDown={(e) => {
         if (e.key === "Escape") {
@@ -179,7 +188,7 @@ function Palette({ onClose }: { onClose: () => void }) {
           autoFocus
           value={query}
           onValueChange={setQuery}
-          placeholder={t("Search mail or type a command…")}
+          placeholder={tasks ? t("Search tasks, mail or commands…") : t("Search mail or type a command…")}
           className="h-14 flex-1 bg-transparent text-[16px] text-ink outline-none placeholder:text-ink-3"
         />
         <Kbd>esc</Kbd>
@@ -187,6 +196,7 @@ function Palette({ onClose }: { onClose: () => void }) {
       <Command.List className="max-h-[min(440px,60vh)] overflow-y-auto py-1.5">
         <Command.Empty className="py-10 text-center text-[13px] text-ink-3">{t("Nothing found.")}</Command.Empty>
 
+        {tasks && <TaskResults query={query} close={onClose} />}
         {current && (
           <Command.Group heading={t("This conversation · {subject}", { subject: current.subject })} className={group}>
             <Command.Item className={item} onSelect={run(() => s.reply(current.id))}>

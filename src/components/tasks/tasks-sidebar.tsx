@@ -5,7 +5,7 @@ import { motion } from "motion/react";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { t } from "@/lib/i18n";
-import { dayFrom, listCount, viewCount } from "@/lib/tasks/logic";
+import { dayFrom, listCount, passesFilter, viewCount } from "@/lib/tasks/logic";
 import { categoriesOf, pickedWith, useTasks, type BulkPatch } from "@/lib/tasks/store";
 import type { TaskList, TaskPatch, TaskView } from "@/lib/tasks/types";
 import { useNow } from "@/lib/use-now";
@@ -55,6 +55,7 @@ export function TasksSidebar({ collapsed, onNavigate }: { collapsed?: boolean; o
   const [naming, setNaming] = useState<Naming>(null);
   const categories = categoriesOf(lists);
   const filtering = filter.length > 0;
+  const visible = filtering ? tasks.filter((x) => passesFilter(x, filter)) : tasks;
 
   const go = (v: TaskView) => {
     setView(v);
@@ -70,7 +71,7 @@ export function TasksSidebar({ collapsed, onNavigate }: { collapsed?: boolean; o
         collapsed={collapsed}
         active={view === v}
         label={viewTitle(v)}
-        count={v === "completed" || v === "trash" ? undefined : viewCount(tasks, v, now)}
+        count={v === "completed" || v === "trash" ? undefined : viewCount(visible, v, now)}
         icon={v === "today" ? <TodayIcon day={now.getDate()} /> : Icon && <Icon size={15} strokeWidth={1.9} />}
         onClick={() => go(v)}
       />

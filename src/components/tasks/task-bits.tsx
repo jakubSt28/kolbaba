@@ -1,16 +1,29 @@
 "use client";
 
 import { Check, ChevronLeft, ChevronRight, Circle, Clock, Flag, Moon, Repeat, Sun, Sunrise, Tag, X } from "lucide-react";
-import { DropdownMenu, Popover } from "radix-ui";
+import { Dialog, DropdownMenu, Popover } from "radix-ui";
 import { useState, type ReactNode } from "react";
+import { useBackButton } from "@/lib/back-button";
 import { addMonths, dayKey, formatMonth, monthGrid, parseDay, sameDay, startOfMonth, weekdayShort } from "@/lib/calendar/dates";
-import { t } from "@/lib/i18n";
+import { useTasks } from "@/lib/tasks/store";
+import { confirmAction } from "../confirm";
+import { intlLocale, t, tn } from "@/lib/i18n";
 import { clockOf, dayFrom, priorityLabel } from "@/lib/tasks/logic";
 import { repeatChoices, ruleLabel } from "@/lib/tasks/repeat";
 import { PRIORITIES, type Priority, type Task, type TaskList } from "@/lib/tasks/types";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { menuContentClass, menuItemClass, Tooltip } from "../ui";
+
+/** Permanent deletion always confirms the exact selection, including in a filtered view. */
+export function confirmTaskDeletion(ids: string[]) {
+  confirmAction({
+    title: t("Delete forever"),
+    message: tn(ids.length, "Permanently delete {n} task?", "Permanently delete {n} tasks?"),
+    confirmLabel: t("Delete forever"),
+    onConfirm: () => useTasks.getState().deleteTrashed(ids),
+  });
+}
 
 /* -------------------------------- List icon ------------------------------- */
 
@@ -54,20 +67,20 @@ export function TaskPlusIcon({ size = 24, strokeWidth = 2 }: { size?: number; st
   );
 }
 
-export function TaskCheck({ task, onToggle, size = 17, disabled }: { task: Pick<Task, "priority" | "completedAt">; onToggle: () => void; size?: number; disabled?: boolean }) {
+export function TaskCheck({ task, onToggle, size = 17, disabled }: { task: Pick<Task, "priority" | "completedAt" | "title">; onToggle: () => void; size?: number; disabled?: boolean }) {
   const done = task.completedAt !== null;
   return (
     <button
       role="checkbox"
       aria-checked={done}
-      aria-label={done ? t("Mark as not done") : t("Mark as done")}
+      aria-label={`${done ? t("Mark as not done") : t("Mark as done")} · ${task.title || t("(No title)")}`}
       disabled={disabled}
       onClick={(e) => {
         e.stopPropagation();
         onToggle();
       }}
       onPointerDown={(e) => e.stopPropagation()}
-      className="press -m-1.5 flex shrink-0 items-center justify-center p-1.5 [--press-scale:0.85] disabled:pointer-events-none pointer-coarse:-m-2.5 pointer-coarse:p-2.5"
+      className="press -m-1.5 flex shrink-0 items-center justify-center p-1.5 [--press-scale:0.85] disabled:pointer-events-none pointer-coarse:-m-3 pointer-coarse:p-3"
     >
       <span data-p={task.priority} data-on={done ? "" : undefined} className="task-check inline-flex items-center justify-center rounded-[5px] transition-colors" style={{ width: size, height: size }}>
         <Check size={size - 5} strokeWidth={3.2} />
@@ -128,10 +141,18 @@ function NextWeekIcon() {
  * month at the top, a month to pick from, a time, then Clear or OK.
  */
 export function DatePicker({ value, onChange, children, align = "start" }: { value: DueValue; onChange: (v: DueValue) => void; children: ReactNode; align?: "start" | "center" | "end" }) {
-  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<"sheet" | "popup" | null>(null);
+  const close = () => setMode(null);
+  const finish = (v: DueValue | null) => {
+    close();
+    if (v) onChange(v);
+  };
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root open={!!mode} onOpenChange={(open) => setMode(open ? (matchMedia("(max-width: 899px)").matches ? "sheet" : "popup") : null)}>
       <Popover.Trigger asChild>{children}</Popover.Trigger>
+      {mode === "sheet" ? (
+        <DateSheet value={value} onDone={finish} />
+      ) : (
       <Popover.Portal>
         <Popover.Content
           align={align}
@@ -144,20 +165,33 @@ export function DatePicker({ value, onChange, children, align = "start" }: { val
             (e.currentTarget as HTMLElement).focus();
           }}
           tabIndex={-1}
-          className="glass-strong z-50 w-[292px] outline-none origin-[var(--radix-popover-content-transform-origin)] rounded-2xl p-3 text-ink shadow-[var(--shadow-float)] data-[state=open]:animate-[menu-in_140ms_ease-out]"
+          className="glass-strong z-50 max-h-[var(--radix-popover-content-available-height)] w-[292px] max-w-[calc(100vw-20px)] overflow-y-auto overscroll-contain outline-none origin-[var(--radix-popover-content-transform-origin)] rounded-2xl p-3 text-ink shadow-[var(--shadow-float)] data-[state=open]:animate-[menu-in_140ms_ease-out]"
         >
-          {open && (
-            <DatePanel
-              value={value}
-              onDone={(v) => {
-                setOpen(false);
-                if (v) onChange(v);
-              }}
-            />
-          )}
+          {mode && <DatePanel value={value} onDone={finish} />}
         </Popover.Content>
       </Popover.Portal>
+      )}
     </Popover.Root>
+  );
+}
+
+function DateSheet({ value, onDone }: { value: DueValue; onDone: (v: DueValue | null) => void }) {
+  useBackButton(true, () => onDone(null));
+  return (
+    <Dialog.Root open onOpenChange={(open) => !open && onDone(null)}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/25" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          onCloseAutoFocus={(e) => e.preventDefault()}
+          className="sheet fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[92dvh] max-w-[440px] overflow-y-auto overscroll-contain rounded-t-[22px] p-3 pb-[max(12px,var(--safe-bottom))]"
+        >
+          <Dialog.Title className="sr-only">{t("Date")}</Dialog.Title>
+          <DatePanel value={value} onDone={onDone} />
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 
@@ -191,9 +225,10 @@ function DatePanel({ value, onDone }: { value: DueValue; onDone: (v: DueValue | 
             <button
               aria-label={q.label}
               onClick={() => onDone({ ...draft, due: q.due })}
-              className={cn("flex h-10 items-center justify-center rounded-[10px] text-ink-2 transition-colors hover:bg-hover hover:text-ink", draft.due === q.due && "text-accent-text")}
+              className={cn("flex h-10 items-center justify-center max-[899px]:h-14 max-[899px]:flex-col max-[899px]:gap-1 rounded-[10px] text-ink-2 transition-colors hover:bg-hover hover:text-ink", draft.due === q.due && "text-accent-text")}
             >
               {q.icon}
+              <span className="text-[11px] leading-tight min-[900px]:hidden">{q.label}</span>
             </button>
           </Tooltip>
         ))}
@@ -201,15 +236,15 @@ function DatePanel({ value, onDone }: { value: DueValue; onDone: (v: DueValue | 
 
       <div className="mb-1 flex items-center gap-0.5 pl-1.5">
         <span className="flex-1 text-[14px] font-semibold first-letter:uppercase">{formatMonth(month)}</span>
-        <button onClick={() => setMonth(addMonths(month, -1))} aria-label={t("Previous month")} className="flex size-7 items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-hover hover:text-ink">
+        <button onClick={() => setMonth(addMonths(month, -1))} aria-label={t("Previous month")} className="flex size-7 max-[899px]:size-10 items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-hover hover:text-ink">
           <ChevronLeft size={16} />
         </button>
         <Tooltip label={t("This month")} side="top">
-          <button onClick={() => setMonth(startOfMonth(now))} aria-label={t("This month")} className="flex size-7 items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-hover hover:text-ink">
+          <button onClick={() => setMonth(startOfMonth(now))} aria-label={t("This month")} className="flex size-7 max-[899px]:size-10 items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-hover hover:text-ink">
             <Circle size={10} strokeWidth={2.4} />
           </button>
         </Tooltip>
-        <button onClick={() => setMonth(addMonths(month, 1))} aria-label={t("Next month")} className="flex size-7 items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-hover hover:text-ink">
+        <button onClick={() => setMonth(addMonths(month, 1))} aria-label={t("Next month")} className="flex size-7 max-[899px]:size-10 items-center justify-center rounded-[8px] text-ink-3 transition-colors hover:bg-hover hover:text-ink">
           <ChevronRight size={16} />
         </button>
       </div>
@@ -226,17 +261,19 @@ function DatePanel({ value, onDone }: { value: DueValue; onDone: (v: DueValue | 
           return (
             <button
               key={key}
+              aria-label={d.toLocaleDateString(intlLocale(), { dateStyle: "long" })}
+              aria-pressed={selected}
               onClick={() => pick(key)}
               onDoubleClick={() => onDone({ ...draft, due: key })}
               className={cn(
-                "mx-auto flex size-9 items-center justify-center rounded-full text-[13.5px] tabular-nums transition-colors",
+                "mx-auto flex size-9 max-[899px]:size-[min(11vw,42px)] items-center justify-center rounded-full text-[13.5px] tabular-nums transition-colors",
                 selected
                   ? "bg-accent font-semibold text-on-accent"
                   : today
                     ? "bg-accent-soft font-medium text-accent-text"
                     : d.getMonth() === month.getMonth()
                       ? "text-ink hover:bg-hover"
-                      : "text-ink-3/70 hover:bg-hover",
+                      : "text-ink-3 hover:bg-hover",
               )}
             >
               {d.getDate()}
@@ -253,10 +290,11 @@ function DatePanel({ value, onDone }: { value: DueValue; onDone: (v: DueValue | 
             <>
               <input
                 type="time"
+                aria-label={t("Time")}
                 autoFocus={!value.time}
                 value={draft.time ?? ""}
                 onChange={(e) => setDraft((d) => ({ ...d, due: d.due ?? dayFrom(now, 0), time: e.target.value || null }))}
-                className="h-8 rounded-[8px] bg-hover px-2 text-[13.5px] text-ink tabular-nums outline-none focus:shadow-[inset_0_0_0_1px_var(--accent)]"
+                className="h-8 rounded-[8px] bg-hover px-2 text-[13.5px] max-[899px]:text-[16px] text-ink tabular-nums outline-none focus:shadow-[inset_0_0_0_1px_var(--accent)]"
               />
               <button
                 onClick={() => {
@@ -264,7 +302,7 @@ function DatePanel({ value, onDone }: { value: DueValue; onDone: (v: DueValue | 
                   setDraft((d) => ({ ...d, time: null }));
                 }}
                 aria-label={t("No time")}
-                className="flex size-7 items-center justify-center rounded-[8px] text-ink-3 hover:bg-hover hover:text-ink"
+                className="flex size-7 max-[899px]:size-10 items-center justify-center rounded-[8px] text-ink-3 hover:bg-hover hover:text-ink"
               >
                 <X size={14} />
               </button>
@@ -287,16 +325,16 @@ function DatePanel({ value, onDone }: { value: DueValue; onDone: (v: DueValue | 
 
       <RepeatRow draft={draft} onChange={(repeat) => setDraft((d) => ({ ...d, due: d.due ?? dayFrom(now, 0), repeat }))} />
 
-      <div className="mt-2 grid grid-cols-2 gap-2">
+      <div className="sticky bottom-0 mt-2 grid grid-cols-2 gap-2 bg-solid sm:bg-transparent">
         <button
           onClick={() => onDone({ due: null, time: null, repeat: null })}
-          className="press h-9 rounded-[10px] text-[13.5px] font-medium text-ink-2 shadow-[inset_0_0_0_1px_var(--line)] [--press-scale:0.97] hover:bg-hover hover:text-ink"
+          className="press h-9 pointer-coarse:h-11 rounded-[10px] text-[13.5px] font-medium text-ink-2 shadow-[inset_0_0_0_1px_var(--line)] [--press-scale:0.97] hover:bg-hover hover:text-ink"
         >
           {t("Clear")}
         </button>
         <button
           onClick={() => onDone(draft)}
-          className="press h-9 rounded-[10px] bg-accent text-[13.5px] font-medium text-on-accent [--press-scale:0.97] hover:bg-accent-hover"
+          className="press h-9 pointer-coarse:h-11 rounded-[10px] bg-accent text-[13.5px] font-medium text-on-accent [--press-scale:0.97] hover:bg-accent-hover"
         >
           {t("OK")}
         </button>

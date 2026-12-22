@@ -124,7 +124,7 @@ function mailReady() {
 }
 
 export function MailApp() {
-  const isMobile = useMedia("(max-width: 767px)");
+  const isMobile = useMedia("(max-width: 899px)");
   // A narrow window shows the sidebar as icons, except while it's being rearranged.
   const editingSidebar = useMail((s) => s.sidebarEditing);
   const narrow = useMedia("(max-width: 1180px)") && !editingSidebar;

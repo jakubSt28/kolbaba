@@ -403,7 +403,7 @@ function DayColumn({
                 }}
               >
                 <span className="block truncate text-[12px] leading-[15px] font-medium">{moving.event.title || t("(No title)")}</span>
-                <span className="block truncate text-[11px] leading-[14px] opacity-75">
+                <span className="block truncate text-[11px] leading-[14px] opacity-90">
                   {formatTime(moving.start)} – {formatTime(moving.end)}
                 </span>
               </div>
@@ -517,14 +517,14 @@ function EventBox({
         <span
           className={cn(
             "block text-[12px] leading-[15px] font-medium",
-            narrow ? "text-[10.5px] leading-[12.5px] hyphens-auto" : "truncate",
+            narrow ? "truncate text-[11px] leading-[13px]" : "truncate",
             e.myStatus === "declined" && "line-through",
             compact && !narrow && "text-[11.5px]",
           )}
         >
           {title}
           {!tall && !compact && (
-            <span className="font-normal opacity-70">
+            <span className="font-normal opacity-90">
               {title ? " · " : ""}
               {formatTime(start)}
             </span>
@@ -532,13 +532,13 @@ function EventBox({
         </span>
       )}
       {tall && !narrow && (
-        <span className="mt-px flex items-center gap-1 truncate text-[11px] leading-[14px] opacity-75">
+        <span className="mt-px flex items-center gap-1 truncate text-[11px] leading-[14px] opacity-90">
           <span className="truncate">{compact ? formatTime(start) : time}</span>
           {e.recurring && <Repeat size={10} className="shrink-0" />}
           {e.joinUrl && <Video size={11} className="shrink-0" />}
         </span>
       )}
-      {height >= 62 && !narrow && e.location && <span className="block truncate text-[11px] leading-[14px] opacity-65">{e.location}</span>}
+      {height >= 62 && !narrow && e.location && <span className="block truncate text-[11px] leading-[14px] opacity-90">{e.location}</span>}
       {/* The lower edge: drag it to change when the event ends. */}
       {e.canEdit && !box.toAfter && !compact && (
         <span

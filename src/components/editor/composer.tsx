@@ -99,7 +99,7 @@ function ComposerInner({ draft, variant, onClose }: { draft: Draft; variant: "fu
     content: draft.html,
     onMount: settle,
     editorProps: {
-      attributes: { class: "editor-root", spellcheck: "true" },
+      attributes: { "aria-label": t("Message"), class: "editor-root", spellcheck: "true" },
       // A reply on a phone keeps Send on top of the keyboard (below): the line being typed stays above it.
       scrollMargin: variant === "inline" ? { top: 5, right: 5, bottom: 72, left: 5 } : 5,
       // Pasted or dropped files: pictures go into the text, anything else becomes an attachment.
@@ -480,6 +480,7 @@ function ComposerInner({ draft, variant, onClose }: { draft: Draft; variant: "fu
       </div>
       <Tooltip label={t("Remind me if nobody replies")} side="top">
         <button
+          aria-label={t("Remind me if nobody replies")}
           onClick={() => setFollowUp((i) => (i + 1) % FOLLOW_UP_STEPS.length)}
           className={cn(
             "flex h-9 items-center gap-1.5 rounded-[11px] px-2.5 text-[12.5px] transition-colors",
@@ -497,6 +498,7 @@ function ComposerInner({ draft, variant, onClose }: { draft: Draft; variant: "fu
       <Tooltip label={track ? t("You'll see when it's opened") : t("Read tracking is off")} side="top">
         <button
           onClick={() => setTrack((v) => !v)}
+          aria-label={t("Track")}
           aria-pressed={track}
           className={cn(
             "flex h-9 items-center gap-1.5 rounded-[11px] px-2.5 text-[12.5px] transition-colors",

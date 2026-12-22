@@ -5,6 +5,7 @@ import type { PlusState } from "./plus";
 import type { SidebarLayout } from "./sidebar-layout";
 import { openDB, type IDBPDatabase } from "idb";
 import type { Account, AwayReply, BadgeMode, Draft, FolderId, LegacyAwayReply, MailboxScope, MailFolder, QuietHours, RuleSuggestion, Snippet, SwipeAction, Theme, Thread } from "./types";
+import { clearUnsavedTasks } from "./tasks/unsaved";
 import { writeQueue } from "./offline-outbox";
 
 /**
@@ -120,7 +121,6 @@ export interface Bootstrap {
     sidebar?: SidebarLayout;
     newsSeen?: string;
     tried?: string[];
-    tipShownAt?: number;
     stamps?: Record<string, number>;
     stampCounts?: Record<string, number>;
     zeroDays?: string[];
@@ -331,6 +331,7 @@ export async function claimDevice(userId: string): Promise<boolean> {
     localStorage.setItem(LAST_USER_KEY, userId);
     if (!last || last === userId) return false;
     writeQueue([]);
+    clearUnsavedTasks();
     await (await cacheDb()).clear("snapshots");
     return true;
   } catch {
@@ -343,6 +344,7 @@ export async function clearSnapshots() {
     localStorage.removeItem(LAST_USER_KEY);
     // Emails waiting for a signal are someone's drafts too: they don't stay for whoever signs in next.
     writeQueue([]);
+    clearUnsavedTasks();
     await (await cacheDb()).clear("snapshots");
   } catch {}
 }

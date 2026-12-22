@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compareTasks, dayFrom, dropPlace, droppedInto, dueLabel, inView, isOverdue, listCount, orderBetween, parseQuickAdd, sectionsOf, viewCount } from "./logic";
+import { taskMatches } from "./search";
 import type { Task } from "./types";
 
 // A Friday afternoon.
@@ -160,6 +161,9 @@ describe("quick add", () => {
     expect(parseQuickAdd("Call the plumber tomorrow 9:00 !high", NOW)).toEqual({ title: "Call the plumber", due: dayFrom(NOW, 1), time: "09:00", priority: 3 });
     expect(parseQuickAdd("Koupit mléko zítra", NOW)).toEqual({ title: "Koupit mléko", due: dayFrom(NOW, 1) });
     expect(parseQuickAdd("Zavolat mámě v 18:30", NOW)).toEqual({ title: "Zavolat mámě", due: dayFrom(NOW, 0), time: "18:30" });
+    expect(parseQuickAdd("Zavolat v pondělí v 9 !vysoká", NOW)).toEqual({ title: "Zavolat", due: dayFrom(NOW, 3), time: "09:00", priority: 3 });
+    expect(parseQuickAdd("Nákup ve 2", NOW, dayFrom(NOW, 4))).toEqual({ title: "Nákup", due: dayFrom(NOW, 4), time: "02:00" });
+    expect(parseQuickAdd("Release 2.10", NOW)).toEqual({ title: "Release 2.10" });
     expect(parseQuickAdd("Report !nízká", NOW)).toEqual({ title: "Report", priority: 1 });
   });
 
@@ -231,5 +235,16 @@ describe("dragging a task into place", () => {
 
   it("can't be put in order of its own by title", () => {
     expect(dropPlace([task()], task(), "title", null)).toBeNull();
+  });
+});
+
+describe("task search", () => {
+  it("finds words across titles and notes, ranks exact matches first and searches trash separately", () => {
+    const exact = task({ title: "Čistý stůl", completedAt: 1 });
+    const partial = task({ title: "Stůl", notes: "<p>Je čistý</p>" });
+    const deleted = task({ ...exact, deletedAt: 2 });
+    const all = [partial, deleted, exact];
+    expect(taskMatches(all, "cisty stul", false)).toEqual([exact, partial]);
+    expect(taskMatches(all, "stůl", true)).toEqual([deleted]);
   });
 });

@@ -260,7 +260,7 @@ export const useCalendar = create<CalendarState>()((set, get) => {
     settings: {},
     suggestions: [],
     can: { google: true, microsoft: true },
-    view: "week",
+    view: typeof window !== "undefined" && window.matchMedia?.("(max-width: 599px)").matches ? "days" : "week",
     anchor: startOfDay(new Date()).getTime(),
     events: LIVE ? [] : buildMockEvents(),
     loaded: null,

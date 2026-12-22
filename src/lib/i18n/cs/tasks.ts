@@ -4,6 +4,11 @@ import type { Dictionary } from "..";
 export const tasks: Dictionary = {
   // Mail | Calendar | Tasks
   Tasks: "Úkoly",
+  "Search tasks": "Hledat v úkolech",
+  "Search tasks, mail or commands…": "Hledat úkoly, poštu nebo příkazy…",
+  "No matching tasks.": "Žádné úkoly neodpovídají hledání.",
+  "Show more tasks": "Zobrazit další úkoly",
+  "Search older completed tasks": "Prohledat starší dokončené úkoly",
   "Mail, calendar or tasks": "Pošta, kalendář nebo úkoly",
   "Mail: {n} unread": { one: "Pošta: {n} nepřečtený", few: "Pošta: {n} nepřečtené", other: "Pošta: {n} nepřečtených" },
   "Calendar: {n} events left today": { one: "Kalendář: dnes ještě {n} událost", few: "Kalendář: dnes ještě {n} události", other: "Kalendář: dnes ještě {n} událostí" },
@@ -18,6 +23,13 @@ export const tasks: Dictionary = {
   Later: "Později",
   "No date": "Bez data",
 
+  "Couldn't load tasks.": "Úkoly se nepodařilo načíst.",
+  "Discard this unsaved task?": "Zahodit neuložený úkol?",
+  "Shorten the title to {limit} characters.": "Zkrať název na {limit} znaků.",
+  Discard: "Zahodit",
+  Saved: "Uloženo",
+  "Not saved": "Neuloženo",
+  "Open task": "Otevřít úkol",
   // A task
   "New task": "Nový úkol",
   "Add task": "Přidat úkol",
@@ -69,7 +81,7 @@ export const tasks: Dictionary = {
   "Drag tasks to put them in order.": "Úkoly seřadíš přetažením.",
   "Show completed": "Zobrazit dokončené",
   "Hide completed": "Skrýt dokončené",
-  "The tasks in Trash are deleted for good.": "Úkoly v koši se natrvalo smažou.",
+  "Permanently delete {n} tasks?": { one: "Natrvalo smazat {n} úkol?", few: "Natrvalo smazat {n} úkoly?", other: "Natrvalo smazat {n} úkolů?" },
   "Tasks in Trash are deleted for good after {days} days.": "Úkoly v koši se po {days} dnech natrvalo smažou.",
 
   // Nothing here
@@ -115,7 +127,8 @@ export const tasks: Dictionary = {
   "Add a task to {list}": "Přidej úkol do kategorie {list}",
   "Add a task to {list} for today": "Přidej úkol na dnešek do kategorie {list}",
   "In {list}": "Kategorie {list}",
-  "Show tasks from every category, not only {list}": "Ukázat úkoly ze všech kategorií, nejen z kategorie {list}",
+  "Remove {list} from the filter": "Odebrat z filtru kategorii {list}",
+  "Task description": "Popis úkolu",
   "Nothing here from the picked categories": "Z vybraných kategorií tu nic není",
   "Add a task above, or pick other categories in the sidebar.": "Přidej úkol nahoře, nebo v postranním panelu vyber jiné kategorie.",
 

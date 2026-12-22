@@ -96,3 +96,36 @@ describe("changing several tasks at once", () => {
     expect([byId(a.id).priority, byId(d.id).priority]).toEqual([0, 2]);
   });
 });
+
+describe("destructive and recurring actions", () => {
+  it("only empties the confirmed, still trashed items and never empties a filtered view", () => {
+    const tasks = [{ ...a, deletedAt: 1 }, { ...b, deletedAt: 2 }, c];
+    useTasks.setState({ tasks, filter: ["lst_home"] });
+    useTasks.getState().emptyTrash([a.id]);
+    expect(useTasks.getState().tasks).toEqual(tasks);
+    useTasks.getState().clearFilter();
+    useTasks.getState().emptyTrash([a.id, c.id]);
+    expect(useTasks.getState().tasks).toEqual(tasks.slice(1));
+  });
+
+  it("undoes a mixed selection of repeating and ordinary tasks with one action", () => {
+    const daily = { ...a, due: "2099-12-01", repeat: "FREQ=DAILY" };
+    useTasks.setState({ tasks: [daily, b] });
+    useTasks.getState().completeMany([a.id, b.id], true);
+    expect(useTasks.getState().tasks.filter((task) => task.completedAt)).toHaveLength(2);
+    expect(useMail.getState().toasts).toHaveLength(1);
+    useMail.getState().toasts[0].undo!();
+    expect(useTasks.getState().tasks).toEqual([daily, b]);
+  });
+
+  it("advances a repeating task dropped on Done and undoes both changes", () => {
+    const daily = { ...a, due: "2099-12-01", repeat: "FREQ=DAILY" };
+    useTasks.setState({ tasks: [daily] });
+    useTasks.getState().place(a.id, { key: "done", done: true, tasks: [], title: null }, null);
+    expect(useTasks.getState().tasks).toHaveLength(2);
+    expect(useTasks.getState().tasks[0].completedAt).toBeTruthy();
+    expect(useTasks.getState().tasks[1].due).toBe("2099-12-02");
+    useMail.getState().toasts.at(-1)!.undo!();
+    expect(useTasks.getState().tasks).toEqual([daily]);
+  });
+});

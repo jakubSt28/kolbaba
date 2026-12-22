@@ -13,11 +13,9 @@ import {
   Command,
   FileText,
   Folder,
-  Gift,
   History,
   Inbox,
   Keyboard,
-  Lightbulb,
   MoveHorizontal,
   Newspaper,
   Package,
@@ -32,23 +30,21 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
 import { Dialog } from "radix-ui";
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { intlLocale, t } from "@/lib/i18n";
-import { LIVE } from "@/lib/live";
 import { useCalendar } from "@/lib/calendar/store";
 import { useMail } from "@/lib/store";
-import { LATEST_NOTE, openTips, RELEASE_NOTES, TIP_EVERY_MS, TIPS, type NewsAction, type NewsIcon, type ReleaseNote, type TipContext } from "@/lib/whats-new";
+import { RELEASE_NOTES, TIPS, type NewsAction, type NewsIcon, type ReleaseNote, type TipContext } from "@/lib/whats-new";
 import { buildScene } from "@/lib/postcard";
-import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { openFolderDialog } from "./folders";
 import { PostcardArt } from "./postcard";
 import { SignatureIcon } from "./signature";
 import { StampArt } from "./stamp-art";
 import { StampCard } from "./stamps";
-import { hueStyle, Segmented, softSpring } from "./ui";
+import { hueStyle, Segmented } from "./ui";
 
 /** What "Try it" opens. */
 const ACTIONS: Record<NewsAction, () => void> = {
@@ -271,106 +267,15 @@ function NewsDialog({ mobile }: { mobile: boolean }) {
   );
 }
 
-/* ---------------------------------- Cards --------------------------------- */
-
-function Card({ mobile, icon, label, title, body, onOpen, openLabel, onClose }: {
-  mobile: boolean;
-  icon: React.ReactNode;
-  label: string;
-  title: string;
-  body: string;
-  onOpen: () => void;
-  openLabel: string;
-  onClose: () => void;
-}) {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 16, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: 12 }}
-      transition={softSpring}
-      role="status"
-      className={cn("glass-strong fixed z-40 rounded-[20px] p-4", mobile ? "inset-x-2.5 bottom-[calc(88px+var(--safe-bottom))]" : "right-5 bottom-5 w-[360px]")}
-    >
-      <button onClick={onClose} aria-label={t("Close")} className="absolute top-3 right-3 flex size-7 items-center justify-center rounded-lg text-ink-3 hover:bg-hover hover:text-ink">
-        <X size={14} />
-      </button>
-      <div className="flex items-center gap-1.5 pr-8 text-[11.5px] font-medium text-ink-3">
-        {icon} {label}
-      </div>
-      <div className="mt-1 text-[14px] font-semibold">{title}</div>
-      <p className="mt-0.5 text-[13px] leading-relaxed text-ink-2">{body}</p>
-      <div className="mt-3 flex justify-end">
-        <button onClick={onOpen} className="flex h-8 items-center gap-1.5 rounded-full bg-accent px-3.5 text-[12.5px] font-medium text-on-accent hover:bg-accent-hover">
-          {openLabel} <ArrowRight size={13} />
-        </button>
-      </div>
-    </motion.div>
-  );
-}
-
-/**
- * The window, plus at most one small card: what's new after an update (once), otherwise now and
- * then a tip for something not tried yet. Never over the 0–10 question or an open window.
- */
+/** News and tips open on request. Only the short-lived stamp celebration can appear by itself. */
 export function NewsHost({ mobile }: { mobile: boolean }) {
-  const ready = useMail((s) => s.ready && !!s.user);
-  const newsSeen = useMail((s) => s.newsSeen);
-  const tipShownAt = useMail((s) => s.tipShownAt);
-  const busy = useMail((s) => s.npsPrompt || !!s.feedback || s.settingsOpen || s.paletteOpen || !!s.newsOpen || !!s.collectionOpen || s.sidebarEditing);
-  // A new stamp has the card slot first, but never while a message is being written.
   const stamp = useMail((s) => (s.stampsOn ? s.stampQueue[0] : undefined));
-  const writing = useMail((s) => s.tabs.some((tab) => tab.id === s.activeTabId && tab.kind === "draft"));
-  const { markNewsSeen, markTipShown, setNewsOpen } = useMail.getState();
-  const context = useTipContext(mobile);
-  const tip = openTips(context)[0];
-  const latest = RELEASE_NOTES[0];
-  const now = useNow();
-
-  // Someone new: the tip clock starts now, the first one comes in a few days.
-  useEffect(() => {
-    if (LIVE && ready && tipShownAt === null) markTipShown();
-  }, [ready, tipShownAt, markTipShown]);
-
-  const showNews = LIVE && ready && newsSeen !== null && newsSeen !== LATEST_NOTE;
-  const showTip = LIVE && ready && !showNews && !!tip && tipShownAt !== null && now - tipShownAt > TIP_EVERY_MS;
-
+  const mail = useCalendar((s) => s.mode === "mail");
+  const busy = useMail((s) => s.npsPrompt || !!s.feedback || s.settingsOpen || s.paletteOpen || !!s.newsOpen || !!s.collectionOpen || s.sidebarEditing || s.tabs.some((tab) => tab.id === s.activeTabId && tab.kind === "draft"));
   return (
     <>
       <NewsDialog mobile={mobile} />
-      <AnimatePresence>
-        {!busy && !writing && stamp && <StampCard key={`stamp-${stamp}`} id={stamp} mobile={mobile} />}
-        {!busy && !stamp && showNews && (
-          <Card
-            key="news"
-            mobile={mobile}
-            icon={<Gift size={13} />}
-            label={t("What's new")}
-            title={t(latest.title)}
-            body={t(latest.body)}
-            openLabel={t("See what's new")}
-            onOpen={() => setNewsOpen("news")}
-            onClose={markNewsSeen}
-          />
-        )}
-        {!busy && !stamp && showTip && (
-          <Card
-            key={`tip-${tip.id}`}
-            mobile={mobile}
-            icon={<Lightbulb size={13} />}
-            label={t("Tip")}
-            title={t(tip.title)}
-            body={t(tip.body)}
-            openLabel={tip.action ? t("Try it") : t("More tips")}
-            onOpen={() => {
-              markTipShown();
-              if (tip.action) ACTIONS[tip.action]();
-              else setNewsOpen("tips");
-            }}
-            onClose={markTipShown}
-          />
-        )}
-      </AnimatePresence>
+      <AnimatePresence>{mail && !busy && stamp && <StampCard key={stamp} id={stamp} mobile={mobile} />}</AnimatePresence>
     </>
   );
 }

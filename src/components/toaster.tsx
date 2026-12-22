@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Eye, KeyRound, Palmtree, Sparkles, Undo2, WandSparkles, WifiOff } from "lucide-react";
+import { Check, CircleAlert, Eye, KeyRound, Palmtree, Sparkles, Undo2, WandSparkles, WifiOff } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect } from "react";
 import { t } from "@/lib/i18n";
@@ -51,6 +51,8 @@ function ToastItem({ toast }: { toast: Toast }) {
     >
       {toast.sig ? (
         <SignatureIcon sig={toast.sig} className={toast.sig === "send" ? "-ml-1" : undefined} />
+      ) : toast.icon === "error" ? (
+        <CircleAlert size={16} className="shrink-0 text-danger" />
       ) : toast.icon === "eye" ? (
         <Eye size={15} className="text-accent-text" />
       ) : toast.icon === "key" ? (

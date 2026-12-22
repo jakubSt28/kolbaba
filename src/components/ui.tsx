@@ -274,7 +274,7 @@ export function useMedia(query: string) {
  * would open off the screen), so there the item unfolds its choices in place, the way iOS menus do.
  */
 export function MenuSub({ trigger, children, className }: { trigger: ReactNode; children: ReactNode; className?: string }) {
-  const phone = useMedia("(max-width: 767px)");
+  const phone = useMedia("(max-width: 899px)");
   const [open, setOpen] = useState(false);
   if (phone) {
     return (
