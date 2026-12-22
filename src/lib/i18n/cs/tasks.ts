@@ -40,6 +40,9 @@ export const tasks: Dictionary = {
   "Open task": "Otevřít úkol",
   // A task
   "New task": "Nový úkol",
+  "Continue writing task": "Pokračovat v rozepsaném úkolu",
+  "Tap + below to add a task.": "Nový úkol přidáš klepnutím na + dole.",
+  "Tap + below to add a task, or change the category filter.": "Klepni dole na + a přidej úkol nebo změň filtr kategorií.",
   "Add task": "Přidat úkol",
   "Add a task to the Inbox": "Přidej úkol do Příchozích",
   "Add a task for today": "Přidej úkol na dnešek",

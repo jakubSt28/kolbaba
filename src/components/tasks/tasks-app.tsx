@@ -4,13 +4,14 @@ import { ArrowUpDown, Check, Ellipsis, Eye, EyeOff, Menu, Trash2, Upload } from 
 import { AnimatePresence, motion } from "motion/react";
 import { DropdownMenu } from "radix-ui";
 import { useEffect } from "react";
+import { flushSync } from "react-dom";
 import { useCalendar } from "@/lib/calendar/store";
 import { undoLatest } from "../toaster";
 import { useBackButton } from "@/lib/back-button";
 import { useSwipe } from "@/lib/gestures";
 import { t, tn } from "@/lib/i18n";
 import { LIVE } from "@/lib/live";
-import { isFolded, sortOf, useTasks, watchTaskDraft } from "@/lib/tasks/store";
+import { isFolded, sortOf, useTaskDraft, useTasks, watchTaskDraft } from "@/lib/tasks/store";
 import type { TaskSort, TaskView } from "@/lib/tasks/types";
 import { useMail } from "@/lib/store";
 import { cn, isTypingTarget } from "@/lib/utils";
@@ -265,14 +266,16 @@ export function MobileTasks() {
   const checked = useChecked();
   useBackButton(selected, close);
   const adds = view !== "completed" && view !== "trash";
-  const screen = useDrawerSwipe(!checked.length && !selected);
+  const adding = useTasks((s) => s.addFocus > 0);
+  const drafted = useTaskDraft((s) => !!s.text.trim());
+  const screen = useDrawerSwipe(!checked.length && !selected && !adding);
 
   return (
-    <div ref={screen} className="app-shell flex flex-col overflow-hidden bg-canvas">
+    <div ref={screen} data-adding-task={adding || undefined} className="app-shell flex flex-col overflow-hidden bg-canvas">
       {checked.length > 0 ? (
         <TaskSelectionTop count={checked.length} />
       ) : (
-        <div className="flex shrink-0 items-center gap-2 px-3 pt-[max(14px,env(safe-area-inset-top))] pb-2 keyboard:hidden">
+        <div className="flex shrink-0 items-center gap-2 px-3 pt-[max(14px,env(safe-area-inset-top))] pb-2">
           <button aria-label={t("Views and categories")} onClick={() => setDrawerOpen(true)} className="glass press flex size-11 shrink-0 items-center justify-center rounded-full text-ink">
             <Menu size={19} />
           </button>
@@ -281,15 +284,24 @@ export function MobileTasks() {
           <ViewMenus view={view} round />
         </div>
       )}
-      <h1 className="shrink-0 truncate px-4 pb-2 keyboard:pt-[max(6px,env(safe-area-inset-top))] keyboard:text-[16px] keyboard:pb-1 text-[28px] leading-tight font-bold tracking-[-0.03em]">{title}</h1>
-      <FilterChips className="shrink-0 px-4 pb-2 keyboard:hidden" />
+      <h1 className="shrink-0 truncate px-4 pb-2 text-[28px] leading-tight font-bold tracking-[-0.03em]">{title}</h1>
+      <FilterChips className="shrink-0 px-4 pb-2" />
       <div className="mx-2 mb-[calc(var(--tab-bar-space)+10px)] min-h-0 flex-1 overflow-hidden rounded-[20px] bg-solid pt-1 shadow-[var(--shadow-panel)]">
         <TaskList mobile />
       </div>
       <PhoneTabBar
         hidden={checked.length > 0}
-        // The line to add a task is at the top of the list; the button puts the cursor there, keyboard and all.
-        action={adds ? { label: t("New task"), icon: <TaskPlusIcon size={25} />, run: () => document.querySelector<HTMLTextAreaElement>("[data-quick-add]")?.focus({ preventScroll: true }) } : null}
+        // iOS opens its keyboard only if the field is mounted and focused during the tap.
+        action={adds ? {
+          label: drafted ? t("Continue writing task") : t("New task"),
+          icon: (
+            <span className="relative">
+              <TaskPlusIcon size={25} />
+              {drafted && <span className="absolute -top-1.5 -right-1.5 size-2 rounded-full bg-current" />}
+            </span>
+          ),
+          run: () => flushSync(useTasks.getState().focusAdd),
+        } : null}
         onReselect={() => document.querySelector("[data-task-scroller]")?.scrollTo({ top: 0, behavior: "smooth" })}
       />
       {checked.length > 0 && <TaskSelectionBar ids={checked} />}

@@ -26,12 +26,12 @@ export function moveEvent(event: CalEvent, start: Date, end: Date) {
       if (preset !== "none" && preset !== "custom" && preset !== "daily" && preset !== "weekdays") draft.recurrence = ruleFor(preset, start) ?? draft.recurrence;
     }
     track("calMove");
-    const ok = await saveEvent(draft, { eventId: event.id, scope });
+    const ok = await saveEvent(draft, { eventId: event.id, scope, moving: true });
     // Putting it back works for one event; a moved series is made of other events than before, and guests already got the email.
     if (!ok || scope === "all" || event.attendees.length) return;
     useMail.getState().pushToast({
       message: was.start.getTime() === start.getTime() ? t("End time changed") : t("Event moved"),
-      undo: () => void saveEvent({ ...draftOf(event), ...times(was.start, was.end) }, { eventId: event.id, scope: "this" }),
+      undo: () => void saveEvent({ ...draftOf(event), ...times(was.start, was.end) }, { eventId: event.id, scope: "this", moving: true }),
     });
   };
 

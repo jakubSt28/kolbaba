@@ -2,6 +2,12 @@ import type { Dictionary } from "..";
 
 /** What's new and tips (src/lib/whats-new.ts). */
 export const news: Dictionary = {
+  "Add tasks just above your keyboard": "Úkoly přidáš přímo nad klávesnicí",
+  "On your phone, tap + in Tasks and start typing. Tap the arrow or press Enter to add the task and keep typing the next one. Tap outside to close the panel. A dot on + means you have a draft.":
+    "Na mobilu klepni v Úkolech na + a začni psát. Šipkou nebo Enterem přidáš úkol a můžeš rovnou napsat další. Klepnutím mimo panel ho zavřeš. Tečka u + znamená, že máš rozepsaný úkol.",
+  "Recover a new event after a reload": "K nové události se vrátíš i po obnovení stránky",
+  "Start a new event in the same tab to resume your draft with its guests. If the calendar can’t confirm a save, the form stays open so you can check before sending another invitation.":
+    "Ve stejné kartě otevři novou událost a můžeš pokračovat v rozepsané včetně hostů. Když kalendář nepotvrdí uložení, formulář zůstane otevřený. Před dalším odesláním pozvánky si tak můžeš ověřit, jestli už událost v kalendáři je.",
   "Keep writing a task after a reload": "Rozepsaný úkol najdeš i po obnovení stránky",
   "Reopen Tasks or choose Create task from email again in the same conversation. This tab remembers your draft, date, category and priority. On your phone, going back from a task also returns you to your search results.":
     "Ve stejné kartě otevři Úkoly nebo ve stejné konverzaci znovu vyber Vytvořit úkol z e-mailu. Zůstane ti text, termín, kategorie i priorita. Na mobilu se z detailu úkolu také vrátíš zpět k výsledkům hledání.",

@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { t } from "../i18n";
-import { api, LIVE } from "../live";
+import { api, ApiError, LIVE } from "../live";
 import { useMail } from "../store";
 import { track } from "../usage";
 import { addDays, atTime, DAY_MS, dayKey, eventSpan, localZone, minutesOf, parseDay, startOfDay, stepAnchor } from "./dates";
@@ -98,7 +98,7 @@ interface CalendarState {
   editEvent: (id: string) => void;
   closeEditor: () => void;
   setPreview: (draft: EventInput | null) => void;
-  saveEvent: (draft: EventInput, opts?: { eventId?: string; scope?: EditScope }) => Promise<boolean>;
+  saveEvent: (draft: EventInput, opts?: { eventId?: string; scope?: EditScope; moving?: boolean; onError?: (message: string) => void }) => Promise<boolean>;
   deleteEvent: (id: string, scope: EditScope) => Promise<void>;
   respond: (id: string, status: Exclude<AttendeeStatus, "needsAction">, scope: EditScope) => Promise<void>;
   /** This event's own reminder time (null: none); a repeating event gets it for the whole series. */
@@ -443,21 +443,38 @@ export const useCalendar = create<CalendarState>()((set, get) => {
         attendees: input.attendees.map((a) => ({ ...a, status: "needsAction" as const })),
         ...(input.reminder !== undefined ? { reminder: input.reminder } : {}),
       };
-      // Shown at once; the server's answer replaces it (or takes it back).
-      set({ editor: null, preview: null, events: opts.eventId ? before.map((e) => (e.id === opts.eventId ? shown : e)) : [...before, shown] });
+      // The form already has a preview. A drag needs immediate feedback of its own.
+      const moving = opts.moving && !!opts.eventId;
+      if (moving) set({ events: before.map((e) => e.id === opts.eventId ? shown : e) });
       track(opts.eventId ? "calEventEdit" : "calEventNew");
-      if (!LIVE) return true;
-      try {
-        if (opts.eventId) await api.patch(`/api/calendar/events/${encodeURIComponent(opts.eventId)}`, { event: input, scope: opts.scope ?? "this" });
-        else await api.post("/api/calendar/events", input);
-        await reload();
-        return true;
-      } catch (err) {
-        set({ events: before });
-        failed(err);
-        void reload().catch(() => {});
-        return false;
+      let saved: CalEvent | null = shown;
+      if (LIVE) {
+        try {
+          if (opts.eventId) await api.patch(`/api/calendar/events/${encodeURIComponent(opts.eventId)}`, { event: input, scope: opts.scope ?? "this" });
+          else saved = (await api.post<{ event: CalEvent | null }>("/api/calendar/events", input)).event;
+        } catch (err) {
+          if (moving) {
+            const original = before.find((e) => e.id === opts.eventId);
+            if (original) set((s) => ({ events: s.events.map((e) => e === shown ? original : e) }));
+          }
+          const message = err instanceof ApiError && err.status >= 400 && err.status < 500
+            ? err.message
+            : t("Save not confirmed. Check your calendar before trying again.");
+          if (opts.onError) opts.onError(message);
+          else useMail.getState().pushToast({ message, icon: "error" });
+          void reload().catch(() => {});
+          return false;
+        }
       }
+      // A failed refresh after a successful write must never prompt a second invitation.
+      const confirmed = saved;
+      if (confirmed && !moving) set((s) => ({
+        events: opts.eventId
+          ? s.events.map((e) => e.id === opts.eventId ? confirmed : e)
+          : [...s.events.filter((e) => e.id !== confirmed.id), confirmed],
+      }));
+      void reload().catch(() => toast(t("Event saved. Refresh the calendar to see the latest changes.")));
+      return true;
     },
 
     deleteEvent: async (id, scope) => {

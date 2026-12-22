@@ -45,6 +45,8 @@ export const calendar: Dictionary = {
   Places: "Místa",
   "Open in maps": "Otevřít v mapách",
   Guests: "Hosté",
+  "Save not confirmed. Check your calendar before trying again.": "Uložení se nepodařilo ověřit. Než to zkusíš znovu, zkontroluj kalendář.",
+  "Event saved. Refresh the calendar to see the latest changes.": "Událost je uložená. Pro zobrazení změn obnov kalendář.",
   "Resume draft": "Pokračovat v rozepsané události",
   "Check or remove the unfinished guest address.": "Oprav nebo odeber neúplnou adresu hosta.",
   "Add guests by email": "Přidej hosty e-mailem",

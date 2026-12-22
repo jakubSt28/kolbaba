@@ -1,8 +1,8 @@
 "use client";
 
-import { AlignLeft, ArchiveRestore, CalendarDays, Check, ChevronDown, ChevronRight, CircleCheckBig, CircleSlash, GripVertical, Inbox, Plus, Repeat, Sun, Sunrise, Tag, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
+import { AlignLeft, ArchiveRestore, ArrowUp, CalendarDays, Check, ChevronDown, ChevronRight, CircleCheckBig, CircleSlash, GripVertical, Inbox, Plus, Repeat, Sun, Sunrise, Tag, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
 import { animate, motion, useMotionValue, useMotionValueEvent, useTransform } from "motion/react";
-import { ContextMenu, DropdownMenu } from "radix-ui";
+import { ContextMenu, Dialog, DropdownMenu } from "radix-ui";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { create } from "zustand";
 import { t, tn } from "@/lib/i18n";
@@ -11,6 +11,7 @@ import { canReorder, categoriesOf, isFolded, pickedWith, sortOf, useTasks, useTa
 import { PRIORITIES, TASK_TITLE_LIMIT, TRASH_DAYS, type Priority, type Task, type TaskView } from "@/lib/tasks/types";
 import { useNow } from "@/lib/use-now";
 import { track } from "@/lib/usage";
+import { useBackButton } from "@/lib/back-button";
 import { EDGE } from "@/lib/gestures";
 import { haptic } from "@/lib/haptics";
 import { cn } from "@/lib/utils";
@@ -118,6 +119,7 @@ export function TaskList({ mobile }: { mobile?: boolean }) {
   const moreCompleted = useTasks((s) => s.moreCompleted && s.view === "completed");
   const loadingMore = useTasks((s) => s.loadingMore);
   const adds = view !== "completed" && view !== "trash";
+  const composing = useTasks((s) => mobile && adds && s.addFocus > 0);
   const none = !sections.some((s) => s.tasks.length);
   const empty = ready && none;
   const scroller = useRef<HTMLDivElement>(null);
@@ -165,8 +167,8 @@ export function TaskList({ mobile }: { mobile?: boolean }) {
       onMouseDownCapture={(e) => { if (e.button === 0 && typingAbove(e)) e.preventDefault(); }}
       onClickCapture={(e) => typingAbove(e)?.blur()}
     >
-      {adds && <QuickAdd view={view} mobile={mobile} />}
-      <TaskStatus />
+      {adds && !mobile && <QuickAdd view={view} />}
+      {composing ? <PhoneQuickAdd view={view} /> : <TaskStatus />}
       {view === "trash" && sections.length > 0 && (
         <p className="shrink-0 px-5 pb-2 text-[12.5px] text-ink-3">{t("Tasks in Trash are deleted for good after {days} days.", { days: TRASH_DAYS })}</p>
       )}
@@ -178,7 +180,7 @@ export function TaskList({ mobile }: { mobile?: boolean }) {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) useTaskDrag.setState({ over: null });
         }}
       >
-        {!ready && none && failed ? null : !ready && none ? <ListSkeleton shape="task" rows={6} /> : empty ? <Empty view={view} /> : sections.map((s) => <Section key={s.key} section={s} mobile={mobile} />)}
+        {!ready && none && failed ? null : !ready && none ? <ListSkeleton shape="task" rows={6} /> : empty ? <Empty view={view} mobile={mobile} /> : sections.map((s) => <Section key={s.key} section={s} mobile={mobile} />)}
         {moreCompleted && (
           <div className="flex justify-center py-3">
             <button
@@ -195,17 +197,17 @@ export function TaskList({ mobile }: { mobile?: boolean }) {
   );
 }
 
-function Empty({ view }: { view: TaskView }) {
+function Empty({ view, mobile }: { view: TaskView; mobile?: boolean }) {
   const filtered = useTasks((s) => s.filter.length > 0);
   const [Icon, title, body]: [typeof Sun, string, string] =
     filtered && view !== "trash" && view !== "completed"
-      ? [Tag, t("Nothing here from the picked categories"), t("Add a task above, or pick other categories in the sidebar.")]
+      ? [Tag, t("Nothing here from the picked categories"), mobile ? t("Tap + below to add a task, or change the category filter.") : t("Add a task above, or pick other categories in the sidebar.")]
       : view === "today"
-      ? [Sun, t("Nothing left for today"), t("Add a task above, or enjoy the day.")]
+      ? [Sun, t("Nothing left for today"), mobile ? t("Tap + below to add a task.") : t("Add a task above, or enjoy the day.")]
       : view === "next7"
         ? [CalendarDays, t("Nothing in the next 7 days"), t("Tasks with a day this week show up here.")]
         : view === "inbox"
-          ? [Inbox, t("No tasks yet"), t("Type one above and press Enter. Words like “tomorrow” or “!high” at its end set its day and priority.")]
+          ? [Inbox, t("No tasks yet"), mobile ? t("Tap + below to add a task.") : t("Type one above and press Enter. Words like “tomorrow” or “!high” at its end set its day and priority.")]
           : view === "completed"
             ? [CircleCheckBig, t("Nothing completed yet"), t("Tasks you tick off wait here.")]
             : [Trash2, t("Trash is empty"), t("Deleted tasks wait here for {days} days.", { days: TRASH_DAYS })];
@@ -223,7 +225,7 @@ function Empty({ view }: { view: TaskView }) {
 /* --------------------------------- Quick add -------------------------------- */
 
 /** Each submission keeps its own text until the server confirms it. */
-function TaskStatus() {
+function TaskStatus({ inSheet = false }: { inSheet?: boolean }) {
   const failed = useTasks((s) => s.loadFailed);
   const submissions = useTasks((s) => s.submissions);
   const textEdits = useTasks((s) => s.textEdits);
@@ -251,7 +253,7 @@ function TaskStatus() {
       const row = document.querySelector<HTMLElement>(`[data-task="${CSS.escape(last.id)}"]`);
       const box = row?.closest("[data-task-scroller]")?.getBoundingClientRect();
       const bounds = row?.getBoundingClientRect();
-      if (row && box && bounds && bounds.top >= box.top && bounds.bottom <= box.bottom) {
+      if (!inSheet && row && box && bounds && bounds.top >= box.top && bounds.bottom <= box.bottom) {
         setOutside(null);
         if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
           row.animate([{ backgroundColor: "var(--accent-soft)" }, { backgroundColor: "transparent" }], 900);
@@ -266,10 +268,10 @@ function TaskStatus() {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
     };
-  }, [last]);
+  }, [last, inSheet]);
 
   return (
-    <div className="mx-3 max-h-[35%] shrink-0 overflow-y-auto text-[13px]" role="status" aria-live="polite">
+    <div className={cn("mx-3 shrink-0 overflow-y-auto text-[13px]", inSheet ? "max-h-[min(100px,30dvh)]" : "max-h-[35%]")} role="status" aria-live="polite">
       {failed && (
         <div className="flex items-center justify-between gap-2 text-danger">
           {t("Couldn't load tasks.")}
@@ -301,10 +303,35 @@ function TaskStatus() {
             <div className="truncate font-medium">{t("Saved")} · {outside.title}</div>
             <div className="truncate">{dueLabel(outside, now) || t("No date")} · {lists.find((l) => l.id === outside.listId)?.name ?? t("No category")}</div>
           </div>
-          <button className="min-h-11 shrink-0 px-3 font-semibold" onClick={() => { select(outside.id); useTasks.setState({ lastAdded: null }); setOutside(null); }}>{t("Open task")}</button>
+          <button className="min-h-11 shrink-0 px-3 font-semibold" onClick={() => { if (inSheet) closeQuickAdd(); select(outside.id); useTasks.setState({ lastAdded: null }); setOutside(null); }}>{t("Open task")}</button>
         </div>
       )}
     </div>
+  );
+}
+
+function closeQuickAdd() {
+  useTasks.setState({ addFocus: 0 });
+}
+
+function PhoneQuickAdd({ view }: { view: TaskView }) {
+  useBackButton(true, closeQuickAdd);
+  return (
+    <Dialog.Root open onOpenChange={(open) => !open && closeQuickAdd()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/45 dark:bg-black/65" />
+        <Dialog.Content
+          data-no-swipe
+          aria-describedby={undefined}
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          className="keyboard-sheet fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[90dvh] max-w-lg flex-col overflow-y-auto overscroll-contain rounded-t-[22px] bg-solid pt-2 pb-[max(8px,var(--safe-bottom))] text-ink shadow-[var(--shadow-float)] outline-none keyboard:pb-1"
+        >
+          <Dialog.Title className="sr-only">{t("New task")}</Dialog.Title>
+          <TaskStatus inSheet />
+          <QuickAdd view={view} mobile />
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 
@@ -319,11 +346,11 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
   const list = lists.find((l) => l.id === listId);
   const input = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!focus) return;
     input.current?.focus({ preventScroll: true });
-    useTasks.setState({ addFocus: 0 });
-  }, [focus]);
+    if (!mobile) closeQuickAdd();
+  }, [focus, mobile]);
 
   useLayoutEffect(() => {
     const el = input.current;
@@ -349,28 +376,40 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
   // Move recognized suffixes into the controls so a later manual choice always wins.
   const pick = (patch: Partial<QuickDraft>) => {
     useTaskDraft.setState({ text: parsed.title, date, priority, listId, ...patch });
-    if (!mobile) requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
+    if (!mobile || !parsed.title) requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
   };
 
-  const submit = (keepTyping = false) => {
-    if (!ready) return;
+  const submit = () => {
+    if (!ready || useTaskDraft.getState() !== draft) return;
     useTasks.getState().add({ title: parsed.title, ...date, priority, listId });
     if (parsed.due !== undefined || parsed.priority !== undefined) track("taskQuick");
     useTaskDraft.setState({ text: "" }, true);
-    if (mobile && !keepTyping) input.current?.blur();
-    else input.current?.focus({ preventScroll: true });
+    input.current?.focus({ preventScroll: true });
   };
+
+  // Some phone keyboards send a line break without a corresponding Enter key.
+  useEffect(() => {
+    const field = input.current;
+    if (!mobile || !field) return;
+    const beforeInput = (event: InputEvent) => {
+      if (event.isComposing || (event.inputType !== "insertLineBreak" && event.inputType !== "insertParagraph")) return;
+      event.preventDefault();
+      field.form?.requestSubmit();
+    };
+    field.addEventListener("beforeinput", beforeInput);
+    return () => field.removeEventListener("beforeinput", beforeInput);
+  }, [mobile]);
 
   return (
     <form
       onSubmit={(e) => { e.preventDefault(); submit(); }}
       className={cn(
-        "group/add mb-2 shrink-0 rounded-[14px] bg-hover px-2 transition-shadow focus-within:bg-solid focus-within:shadow-[inset_0_0_0_1.5px_var(--accent)]",
-        mobile ? "mx-2 mt-2" : "mx-4",
+        "group/add shrink-0",
+        mobile ? "px-3" : "mx-4 mb-2 rounded-[14px] bg-hover px-2 transition-shadow focus-within:bg-solid focus-within:shadow-[inset_0_0_0_1.5px_var(--accent)]",
       )}
     >
       <div className="flex items-start gap-2">
-        <Plus size={16} className="mt-3.5 ml-1 shrink-0 text-ink-3" />
+        {!mobile && <Plus size={16} className="mt-3.5 ml-1 shrink-0 text-ink-3" />}
         <textarea
           ref={input}
           data-no-swipe
@@ -381,35 +420,46 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
             useTaskDraft.setState(value ? { ...draft, text: value, date: base, listId } : { text: "" }, true);
           }}
           onKeyDown={(e) => {
-            if (e.key === "Escape") e.currentTarget.blur();
+            if (!mobile && e.key === "Escape") e.currentTarget.blur();
             if (e.key === "Enter" && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              submit(true);
+              submit();
             }
           }}
-          enterKeyHint="next"
-          placeholder={list ? (view === "inbox" ? t("Add a task to {list}", { list: list.name }) : t("Add a task to {list} for today", { list: list.name })) : view === "inbox" ? t("Add a task to the Inbox") : t("Add a task for today")}
+          enterKeyHint={mobile ? "send" : "next"}
+          placeholder={mobile ? t("What needs doing?") : list ? (view === "inbox" ? t("Add a task to {list}", { list: list.name }) : t("Add a task to {list} for today", { list: list.name })) : view === "inbox" ? t("Add a task to the Inbox") : t("Add a task for today")}
           aria-label={t("New task")}
           aria-invalid={tooLong}
           data-quick-add
-          className={cn("block max-h-28 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-3 leading-5 text-ink outline-none placeholder:text-ink-3", mobile ? "text-[16px]" : "text-[14px]")}
+          className={cn("block max-h-28 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-3 leading-5 text-ink outline-none placeholder:text-ink-3", mobile ? "min-h-16 px-1.5 text-[17px] caret-accent" : "text-[14px]")}
         />
-        {ready && (
+        {mobile && <Dialog.Close type="button" aria-label={t("Close")} className="flex size-11 shrink-0 items-center justify-center rounded-full text-ink-3 hover:bg-hover"><X size={18} /></Dialog.Close>}
+        {!mobile && ready && (
           <button type="submit" aria-label={t("Add task")} onMouseDown={(e) => e.preventDefault()} className="press -mr-1 flex size-11 shrink-0 items-center justify-center">
             <span className="flex size-9 items-center justify-center rounded-full bg-accent text-on-accent"><Check size={18} strokeWidth={2.5} /></span>
           </button>
         )}
       </div>
       {tooLong && <div role="alert" className="px-2 text-[13px] text-danger">{t("Shorten the title to {limit} characters.", { limit: TASK_TITLE_LIMIT })}</div>}
-      <div className={cn("items-center gap-1 border-t border-line text-[13px]", text || draft.date || draft.priority || draft.listId !== undefined ? "flex" : "hidden group-focus-within/add:flex group-has-[[data-state=open]]/add:flex")}>
-        <TaskOptions date={date} priority={priority} listId={listId} pick={pick} />
+      <div className={cn(
+        "items-center gap-1",
+        mobile ? "text-[14px]" : "border-t border-line text-[13px]",
+        mobile || text || draft.date || draft.priority || draft.listId !== undefined ? "flex" : "hidden group-focus-within/add:flex group-has-[[data-state=open]]/add:flex",
+      )}>
+        <TaskOptions date={date} priority={priority} listId={listId} pick={pick} compact={mobile} />
+        {mobile && ready && (
+          <button type="submit" aria-label={t("Add task")} onMouseDown={(e) => e.preventDefault()} className="press ml-auto flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent">
+            <ArrowUp size={23} strokeWidth={2.4} />
+          </button>
+        )}
       </div>
     </form>
   );
 }
 
 /** Shared by quick entry and the sheet for turning an email into a task. */
-export function TaskOptions({ date, priority, listId, pick }: {
+export function TaskOptions({ date, priority, listId, pick, compact }: {
+  compact?: boolean;
   date: NonNullable<QuickDraft["date"]>;
   priority: Priority;
   listId: string | null;
@@ -423,17 +473,17 @@ export function TaskOptions({ date, priority, listId, pick }: {
   return (
     <>
       <DatePicker value={date} onChange={(value) => pick({ date: value })}>
-        <button type="button" aria-label={t("Date")} className={cn("flex h-11 min-w-0 items-center gap-1.5 rounded-lg px-2 hover:bg-hover", isOverdue({ ...date, completedAt: null }, now) ? "text-danger" : "text-accent-text")}>
-          <CalendarDays size={16} className="shrink-0" />
+        <button type="button" aria-label={t("Date")} className={cn("flex h-11 min-w-0 items-center gap-1.5 rounded-lg px-2 hover:bg-hover", compact && "order-[-2] font-medium", isOverdue({ ...date, completedAt: null }, now) ? "text-danger" : "text-accent-text")}>
+          <CalendarDays size={compact ? 18 : 16} className="shrink-0" />
           <span className="truncate">{date.due ? dueLabel(date, now) : t("No date")}</span>
           {date.repeat && <Repeat size={12} />}
         </button>
       </DatePicker>
       {(lists.length > 0 || listId !== null) && (
         <DropdownMenu.Root modal={false}>
-          <DropdownMenu.Trigger type="button" aria-label={label} className="flex h-11 min-w-11 flex-1 items-center gap-1.5 rounded-lg px-2 text-ink-2 hover:bg-hover">
-            {list ? <ListIcon list={list} /> : <Tag size={15} className="shrink-0" />}
-            <span className={cn("truncate", listId && !list && loaded && "text-danger")}>{label}</span>
+          <DropdownMenu.Trigger type="button" aria-label={label} className={cn("flex h-11 min-w-11 items-center gap-1.5 rounded-lg text-ink-2 hover:bg-hover", compact && !listId ? "w-11 justify-center" : "flex-1 px-2")}>
+            {list ? <ListIcon list={list} /> : <Tag size={compact ? 19 : 15} className="shrink-0" />}
+            <span className={cn("truncate", compact && !listId && "hidden", listId && !list && loaded && "text-danger")}>{label}</span>
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content collisionPadding={8} onCloseAutoFocus={(e) => e.preventDefault()} className={cn(menuContentClass, "max-h-[min(50dvh,var(--radix-dropdown-menu-content-available-height))] w-[220px] overflow-y-auto")}>
@@ -443,8 +493,8 @@ export function TaskOptions({ date, priority, listId, pick }: {
         </DropdownMenu.Root>
       )}
       <PriorityMenu value={priority} onChange={(value) => pick({ priority: value })}>
-        <button type="button" aria-label={priorityLabel(priority)} title={priorityLabel(priority)} className="ml-auto flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-hover">
-          <PriorityFlag priority={priority} size={17} />
+        <button type="button" aria-label={priorityLabel(priority)} title={priorityLabel(priority)} className={cn("flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-hover", compact ? "order-[-1]" : "ml-auto")}>
+          <PriorityFlag priority={priority} size={compact ? 19 : 17} />
         </button>
       </PriorityMenu>
     </>

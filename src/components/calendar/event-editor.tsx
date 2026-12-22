@@ -5,9 +5,10 @@ import { Dialog } from "radix-ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { addDays, atTime, dayKey, minutesOf, parseDay, startOfDay } from "@/lib/calendar/dates";
 import { presetOf, REPEAT_LABELS, REPEAT_PRESETS, ruleFor, type RepeatPreset } from "@/lib/calendar/recurrence";
+import { forgetEventDraft, recoverEventDraft, rememberEventDraft, type Unfinished } from "@/lib/calendar/unfinished";
 import { useCalendar } from "@/lib/calendar/store";
 import type { Calendar, CalendarSource, EventInput } from "@/lib/calendar/types";
-import { t } from "@/lib/i18n";
+import { t, tn } from "@/lib/i18n";
 import { useBackButton } from "@/lib/back-button";
 import { useSwipe } from "@/lib/gestures";
 import { LIVE } from "@/lib/live";
@@ -23,7 +24,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const timeValue = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 
-type Unfinished = { eventId?: string; draft: EventInput; guest: string; reminder?: number | null };
+const draftOwner = () => LIVE ? useMail.getState().user?.id : undefined;
 
 /** The window for a new event or a change to one: a dialog on a computer, a sheet on a phone. */
 export function EventEditorHost({ mobile }: { mobile: boolean }) {
@@ -61,21 +62,30 @@ export function EventEditorHost({ mobile }: { mobile: boolean }) {
           )}
         >
           {editor && <EditorForm key={editor.eventId ?? `new:${editor.draft.start}`} eventId={editor.eventId} initial={editor.draft} mobile={mobile}
-            draftRef={current} unfinished={unfinished?.eventId === editor.eventId ? unfinished : null} forget={() => setUnfinished(null)} />}
+            draftRef={current} previous={unfinished?.eventId === editor.eventId ? unfinished : null} forget={(saved) => {
+              const owner = draftOwner();
+              if (!editor.eventId && owner && (!saved || JSON.stringify(recoverEventDraft(owner)?.draft) === JSON.stringify(saved))) forgetEventDraft();
+              setUnfinished((previous) => previous?.eventId === editor.eventId && (!saved || previous?.draft === saved) ? null : previous);
+            }} />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-function EditorForm({ eventId, initial, mobile, draftRef, unfinished, forget }: {
+function EditorForm({ eventId, initial, mobile, draftRef, previous, forget: clear }: {
   eventId?: string;
   initial: EventInput;
   mobile: boolean;
   draftRef: RefObject<Unfinished | null>;
-  unfinished: Unfinished | null;
-  forget: () => void;
+  previous: Unfinished | null;
+  forget: (saved?: EventInput) => void;
 }) {
+  const [unfinished, setUnfinished] = useState(() => previous ?? (eventId ? null : recoverEventDraft(draftOwner())));
+  const forget = () => {
+    setUnfinished(null);
+    clear();
+  };
   const calendars = useCalendar((s) => s.calendars);
   const sources = useCalendar((s) => s.sources);
   const original = useCalendar((s) => (eventId ? s.events.find((e) => e.id === eventId) : undefined));
@@ -85,13 +95,24 @@ function EditorForm({ eventId, initial, mobile, draftRef, unfinished, forget }: 
   const [guest, setGuest] = useState("");
   const [checkGuest, setCheckGuest] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const started = useRef(false);
+  const pending = guest.trim().toLowerCase();
+  const newGuest = EMAIL.test(pending) && !draft.attendees.some((a) => a.email.toLowerCase() === pending);
+  const guestCount = draft.attendees.length + Number(newGuest);
   // The event's own reminder time; left alone (the usual one) until another is picked.
   const [reminder, setReminder] = useState<number | null | undefined>(original?.reminder);
   useEffect(() => {
     const changed = guest.trim() || reminder !== original?.reminder || JSON.stringify(initial) !== JSON.stringify(draft);
-    draftRef.current = changed ? { eventId, draft, guest, reminder } : null;
+    draftRef.current = changed ? { eventId, draft, guest, reminder, unconfirmed: busy || !!error } : null;
+    if (draftRef.current) {
+      started.current = true;
+      rememberEventDraft(draftOwner(), draftRef.current);
+    } else if (started.current && !eventId && draftOwner()) {
+      forgetEventDraft();
+    }
     return () => { draftRef.current = null; };
-  }, [draftRef, eventId, draft, guest, reminder, original?.reminder, initial]);
+  }, [draftRef, eventId, draft, guest, reminder, original?.reminder, initial, busy, error]);
   const set = (patch: Partial<EventInput>) => setDraft((d) => ({ ...d, ...patch }));
   // The calendar draws the event as it's filled in.
   useEffect(() => useCalendar.getState().setPreview(draft), [draft]);
@@ -134,22 +155,32 @@ function EditorForm({ eventId, initial, mobile, draftRef, unfinished, forget }: 
 
   const submit = () => {
     if (busy) return;
-    const pending = guest.trim().toLowerCase();
     if (pending && !EMAIL.test(pending)) return;
-    const invited = pending && !draft.attendees.some((a) => a.email.toLowerCase() === pending) ? { ...draft, attendees: [...draft.attendees, { name: "", email: pending }] } : draft;
+    const invited = newGuest ? { ...draft, attendees: [...draft.attendees, { name: "", email: pending }] } : draft;
     // Sent only when it was changed here.
     const final: EventInput = reminder !== original?.reminder && !draft.allDay ? { ...invited, reminder } : invited;
     const save = async (scope: "this" | "all") => {
+      const editor = useCalendar.getState().editor;
       setBusy(true);
-      const ok = await saveEvent(final, { eventId, scope });
-      // Still here: it failed and the toast says why.
-      if (!ok) setBusy(false);
-      else if (unfinished) forget();
+      setError("");
+      const ok = await saveEvent(final, { eventId, scope, onError: setError });
+      // A late response must not dismiss a different event the user has since opened.
+      if (useCalendar.getState().editor !== editor) {
+        if (ok) clear(draft);
+        return;
+      }
+      if (!ok) {
+        setBusy(false);
+        return;
+      }
+      if (started.current) forget();
+      closeEditor();
     };
     if (!eventId || !original) return void save("this");
     // Nothing but the reminder changed: the event itself isn't saved again (its guests would get an email about nothing).
     if (JSON.stringify(invited) === JSON.stringify(initial)) {
       if (final.reminder !== undefined) setEventReminder(eventId, final.reminder);
+      forget();
       return closeEditor();
     }
     // A new rule is a change to the whole series; anything else asks which events it's for.
@@ -181,14 +212,15 @@ function EditorForm({ eventId, initial, mobile, draftRef, unfinished, forget }: 
         </Dialog.Close>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-2">
-        {unfinished && (
+      <div inert={busy} className="min-h-0 flex-1 overflow-y-auto px-5 pb-2">
+        {unfinished && !guest && draft === initial && (
           <div className="mb-2 flex items-center gap-2 rounded-xl bg-accent-soft px-3 text-[13px]">
             <button type="button" className="min-h-11 min-w-0 flex-1 truncate text-left font-medium" onClick={() => {
               setDraft(unfinished.draft);
               setGuest(unfinished.guest);
               setCheckGuest(true);
               setReminder(unfinished.reminder);
+              if (unfinished.unconfirmed) setError(t("Save not confirmed. Check your calendar before trying again."));
               forget();
             }}>
               {t("Resume draft")} · {unfinished.draft.title || t("(No title)")}
@@ -294,13 +326,13 @@ function EditorForm({ eventId, initial, mobile, draftRef, unfinished, forget }: 
           <Line icon={<Users size={16} />}>
             <div className="flex min-h-9 flex-wrap items-center gap-1.5 py-1">
               {draft.attendees.map((a) => (
-                <span key={a.email} className="flex h-7 max-w-full items-center gap-1 rounded-full bg-hover pr-1 pl-2.5 text-[12.5px] text-ink-2">
+                <span key={a.email} className="flex h-7 pointer-coarse:h-11 max-w-full items-center gap-1 rounded-full bg-hover pr-1 pl-2.5 text-[12.5px] text-ink-2">
                   <span className="truncate">{a.name || a.email}</span>
                   <button
                     type="button"
                     onClick={() => set({ attendees: draft.attendees.filter((x) => x.email !== a.email) })}
                     aria-label={t("Remove {name}", { name: a.name || a.email })}
-                    className="flex size-5 shrink-0 items-center justify-center rounded-full text-ink-3 hover:bg-selected hover:text-ink"
+                    className="flex size-5 pointer-coarse:size-11 shrink-0 items-center justify-center rounded-full text-ink-3 hover:bg-selected hover:text-ink"
                   >
                     <X size={12} />
                   </button>
@@ -333,13 +365,13 @@ function EditorForm({ eventId, initial, mobile, draftRef, unfinished, forget }: 
                 autoCorrect="off"
                 placeholder={draft.attendees.length ? t("Add another guest") : t("Add guests by email")}
                 aria-label={t("Guests")}
-                className={cn(text, "h-7 min-w-[140px]")}
+                className={cn(text, "h-7 pointer-coarse:h-11 min-w-[140px]")}
               />
             </div>
             {checkGuest && guest.trim() && !EMAIL.test(guest.trim()) && (
               <p role="status" className="pb-1 text-[13px] text-danger">{t("Check or remove the unfinished guest address.")}</p>
             )}
-            {draft.attendees.length > 0 && <p className="pb-1 text-[12px] text-ink-3">{t("Guests get the invitation by email and can answer it from their own calendar.")}</p>}
+            {guestCount > 0 && <p className="pb-1 text-[12px] text-ink-3"><strong>{tn(guestCount, "{n} guest", "{n} guests")}</strong> · {t("Guests get the invitation by email and can answer it from their own calendar.")}</p>}
           </Line>
         )}
 
@@ -363,19 +395,20 @@ function EditorForm({ eventId, initial, mobile, draftRef, unfinished, forget }: 
         </Line>
       </div>
 
+      {error && <div role="alert" className="max-h-[25%] shrink-0 overflow-auto px-5 py-1 text-[13px] text-danger">{error}</div>}
       <div className={cn("flex shrink-0 items-center gap-2 border-t border-line px-5 py-3", mobile && "gap-1 px-3 pb-[max(12px,var(--safe-bottom))] keyboard:py-1 [&_button]:h-11 [&_button]:px-2.5")}>
         {eventId && original && (
-          <button type="button" onClick={() => askDelete(original)} className="flex h-9 items-center gap-1.5 rounded-[11px] px-3 text-[13px] font-medium text-danger hover:bg-hover">
+          <button type="button" disabled={busy} onClick={() => askDelete(original)} className="flex h-9 items-center gap-1.5 rounded-[11px] px-3 text-[13px] font-medium text-danger hover:bg-hover">
             <Trash2 size={14} /> {t("Delete")}
           </button>
         )}
         <span className="flex-1" />
-        <button type="button" onClick={closeEditor} className="h-9 rounded-[11px] bg-hover px-3.5 text-[13px] font-medium text-ink-2 hover:bg-selected">
+        <button type="button" disabled={busy} onClick={() => { if (started.current) forget(); closeEditor(); }} className="h-9 rounded-[11px] bg-hover px-3.5 text-[13px] font-medium text-ink-2 hover:bg-selected">
           {t("Cancel")}
         </button>
         <button type="submit" disabled={busy || (!!guest.trim() && !EMAIL.test(guest.trim()))} className="press flex h-9 items-center gap-1.5 rounded-[11px] bg-accent px-4 text-[13px] font-medium text-on-accent hover:bg-accent-hover disabled:opacity-60">
           {busy && <LoaderCircle size={13} className="animate-spin" />}
-          {eventId ? t("Save") : draft.attendees.length || EMAIL.test(guest.trim()) ? t("Save and invite") : t("Save")}
+          {!eventId && guestCount ? t("Save and invite") : t("Save")}
         </button>
       </div>
     </form>

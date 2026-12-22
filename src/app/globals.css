@@ -467,7 +467,11 @@ button:hover > .task-check:not([data-on]) {
 :root[data-keyboard] [data-quick-add] {
   max-height: clamp(44px, calc(var(--visible-height, 100dvh) - 155px), 84px);
 }
-:root[data-keyboard] .app-shell {
+/* Only the composer moves with the keyboard. Leave the dimmed list where it was. */
+:root[data-keyboard] .app-shell[data-adding-task] {
+  --tab-bar-space: calc(var(--tab-bar-bottom) + 62px);
+}
+:root[data-keyboard] .app-shell:not([data-adding-task]) {
   top: var(--visible-top, 0px);
   bottom: auto;
   height: var(--visible-height, 100%);

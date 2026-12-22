@@ -5,6 +5,7 @@ import type { PlusState } from "./plus";
 import type { SidebarLayout } from "./sidebar-layout";
 import { openDB, type IDBPDatabase } from "idb";
 import type { Account, AwayReply, BadgeMode, Draft, FolderId, LegacyAwayReply, MailboxScope, MailFolder, QuietHours, RuleSuggestion, Snippet, SwipeAction, Theme, Thread } from "./types";
+import { forgetEventDraft } from "./calendar/unfinished";
 import { clearUnsavedTasks } from "./tasks/unsaved";
 import { writeQueue } from "./offline-outbox";
 
@@ -332,6 +333,7 @@ export async function claimDevice(userId: string): Promise<boolean> {
     if (!last || last === userId) return false;
     writeQueue([]);
     clearUnsavedTasks();
+    forgetEventDraft();
     await (await cacheDb()).clear("snapshots");
     return true;
   } catch {
@@ -341,6 +343,7 @@ export async function claimDevice(userId: string): Promise<boolean> {
 
 export async function clearSnapshots() {
   clearUnsavedTasks();
+  forgetEventDraft();
   try {
     localStorage.removeItem(LAST_USER_KEY);
     // Emails waiting for a signal are someone's drafts too: they don't stay for whoever signs in next.

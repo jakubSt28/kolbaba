@@ -65,6 +65,22 @@ export type NewsAction =
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: "2026-12-22-task-sheet",
+    date: "2026-12-22",
+    icon: "tasks",
+    action: "tasks",
+    title: tk("Add tasks just above your keyboard"),
+    body: tk("On your phone, tap + in Tasks and start typing. Tap the arrow or press Enter to add the task and keep typing the next one. Tap outside to close the panel. A dot on + means you have a draft."),
+  },
+  {
+    id: "2026-12-22-calendar-save",
+    date: "2026-12-22",
+    icon: "calendar",
+    action: "calendar",
+    title: tk("Recover a new event after a reload"),
+    body: tk("Start a new event in the same tab to resume your draft with its guests. If the calendar can’t confirm a save, the form stays open so you can check before sending another invitation."),
+  },
+  {
     id: "2026-12-22-task-drafts",
     date: "2026-12-22",
     icon: "tasks",
