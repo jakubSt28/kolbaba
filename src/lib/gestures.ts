@@ -131,6 +131,7 @@ export function useSwipe(options: SwipeOptions): [ref: (el: HTMLElement | null) 
     let leaving = false;
 
     const start = (e: TouchEvent) => {
+      if (touch?.decided) offset.jump(0);
       const { edge, handle } = opts.current;
       const f = e.touches.length === 1 ? e.touches[0] : null;
       const target = (e.target as Node | null)?.nodeType === Node.ELEMENT_NODE ? (e.target as Element) : null;
@@ -163,7 +164,7 @@ export function useSwipe(options: SwipeOptions): [ref: (el: HTMLElement | null) 
       if (follow) offset.set(way === "left" ? -along : along);
     };
 
-    const end = () => {
+    const end = (e: Event) => {
       const was = touch;
       touch = null;
       if (!was?.decided) return;
@@ -172,7 +173,7 @@ export function useSwipe(options: SwipeOptions): [ref: (el: HTMLElement | null) 
       const last = was.samples[was.samples.length - 1];
       const velocity = first && last && last.t > first.t ? (last.v - first.v) / (last.t - first.t) : 0;
       const size = way === "down" ? el.offsetHeight : el.offsetWidth;
-      if (!swipeGoes({ offset: was.along, velocity, size: follow ? size : 160 })) {
+      if (e.type === "touchcancel" || !swipeGoes({ offset: was.along, velocity, size: follow ? size : 160 })) {
         void animate(offset, 0, { type: "spring", stiffness: 520, damping: 42 });
         return;
       }

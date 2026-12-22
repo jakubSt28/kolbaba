@@ -126,6 +126,8 @@ export const tasks: Dictionary = {
   "New category": "Nová kategorie",
   "Category name": "Název kategorie",
   Category: "Kategorie",
+  "Choose a category": "Vyber kategorii",
+  "Reset to subject": "Vrátit původní zadání",
   "No category": "Bez kategorie",
   "Move up": "Posunout nahoru",
   "Move down": "Posunout dolů",

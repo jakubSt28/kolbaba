@@ -58,7 +58,7 @@ function Details({ task, mobile, onBack }: { task: Task; mobile?: boolean; onBac
     <div className="flex h-full min-h-0 flex-col">
       <div className={cn("flex shrink-0 items-center gap-2 border-b border-line", mobile ? "min-h-14 px-2 pt-[max(6px,env(safe-area-inset-top))] pb-1.5" : "h-14 px-4")}>
         {mobile && (
-          <button onClick={onBack} aria-label={t("Back")} className="press flex size-10 shrink-0 items-center justify-center rounded-full text-ink [--press-scale:0.9]">
+          <button onClick={onBack} aria-label={t("Back")} className="press flex size-11 shrink-0 items-center justify-center rounded-full text-ink [--press-scale:0.9]">
             <ChevronLeft size={22} />
           </button>
         )}
@@ -71,7 +71,7 @@ function Details({ task, mobile, onBack }: { task: Task; mobile?: boolean; onBac
           <button
             disabled={trashed}
             className={cn(
-              "flex h-8 min-w-0 items-center gap-1.5 rounded-[9px] px-2 text-[13.5px] transition-colors hover:bg-hover data-[state=open]:bg-hover disabled:pointer-events-none",
+              "flex h-8 pointer-coarse:h-11 min-w-0 items-center gap-1.5 rounded-[9px] px-2 text-[13.5px] transition-colors hover:bg-hover data-[state=open]:bg-hover disabled:pointer-events-none",
               !task.due ? "text-ink-3" : done ? "text-ink-2" : overdue ? "text-danger" : task.due === dayFrom(now, 0) ? "text-accent-text" : "text-ink-2",
             )}
           >
@@ -135,8 +135,8 @@ function Details({ task, mobile, onBack }: { task: Task; mobile?: boolean; onBac
 
       <div className={cn("flex shrink-0 items-center gap-2 border-t border-line py-1.5 pr-5 pl-3 text-[12px] text-ink-3", mobile && "pb-[max(6px,var(--safe-bottom))]")}>
         <ListPicker task={task} disabled={trashed} />
-        <span className="flex-1" />
-        <span className="truncate">{done ? t("Completed on {date}", { date: formatDate(task.completedAt!) }) : t("Created on {date}", { date: formatDate(task.createdAt) })}</span>
+        {!mobile && <span className="flex-1" />}
+        <span className={mobile ? "ml-auto max-w-[48%] text-right text-balance" : "truncate"}>{done ? t("Completed on {date}", { date: formatDate(task.completedAt!) }) : t("Created on {date}", { date: formatDate(task.createdAt) })}</span>
       </div>
     </div>
   );
@@ -197,6 +197,7 @@ function Title({ task, readOnly, onEnter }: { task: Task; readOnly: boolean; onE
 
   return (
     <textarea
+      data-no-swipe
       ref={ref}
       rows={1}
       value={value}
@@ -304,7 +305,7 @@ function Notes({ task, readOnly, focusRef }: { task: Task; readOnly: boolean; fo
   }, [flush]);
 
   return (
-    <div ref={box} className="editor group/editor relative mt-3 text-[14.5px] [&_.ProseMirror_a]:cursor-pointer">
+    <div ref={box} data-no-swipe className="editor group/editor relative mt-3 text-[14.5px] [&_.ProseMirror_a]:cursor-pointer">
       {editor && !readOnly && <BlockGutter editor={editor} containerRef={box} />}
       <EditorContent editor={editor} />
       {editor && !readOnly && <FormatBubble editor={editor} snippets={false} />}

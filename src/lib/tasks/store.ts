@@ -8,7 +8,7 @@ import { track } from "../usage";
 import { dayFrom, dropPlace, droppedInto, dueLabel, sortKeepsHand, splitEmoji, topOrder, type TaskSection } from "./logic";
 import { buildMockLists, buildMockTasks } from "./mock";
 import { nextDue } from "./repeat";
-import { forgetTask, recoverTasks, rememberTask, rememberText, recoverText, type TextEdit } from "./unsaved";
+import { forgetTask, recoverDraft, rememberDraft, recoverTasks, rememberTask, rememberText, recoverText, type TextEdit } from "./unsaved";
 import { newListId, newTaskId, type Task, type TaskList, type TaskPatch, type TaskSort, type TaskView, type TasksPage } from "./types";
 
 /**
@@ -27,10 +27,23 @@ export interface QuickDraft {
 // Keep typing independent of every row subscribed to the task list.
 export const useTaskDraft = create<QuickDraft>(() => ({ text: "" }));
 
+let draftOwner: string | undefined;
+
+export function watchTaskDraft(owner: string) {
+  if (draftOwner !== owner) {
+    const current = useTaskDraft.getState();
+    if (draftOwner || (!current.text && !current.date && !current.priority && current.listId === undefined)) {
+      useTaskDraft.setState(recoverDraft(owner) ?? { text: "" }, true);
+    } else rememberDraft(owner, current);
+    draftOwner = owner;
+  }
+  return useTaskDraft.subscribe((draft) => rememberDraft(owner, draft));
+}
+
 interface TasksState {
   loadFailed: boolean;
   submissions: { task: Task; saving: boolean; reason?: string }[];
-  lastAdded: string | null;
+  lastAdded: { id: string; until: number } | null;
   textEdits: Record<string, TextEdit>;
   retryText: (id: string) => void;
   discardText: (id: string) => void;
@@ -261,7 +274,7 @@ export const useTasks = create<TasksState>()((set, get) => {
       set((s) => ({
         tasks: [saved, ...s.tasks.filter((x) => x.id !== id)],
         submissions: s.submissions.filter((x) => x.task.id !== id),
-        lastAdded: showInList ? id : null,
+        lastAdded: showInList ? { id, until: Date.now() + 6500 } : null,
       }));
       return saved;
     } catch (err) {

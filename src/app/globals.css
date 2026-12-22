@@ -452,6 +452,21 @@ button:hover > .task-check:not([data-on]) {
   bottom: calc(100% - var(--visible-top, 0px) - var(--visible-height, 100%));
   max-height: calc(var(--visible-height, 100dvh) - 8px);
 }
+/* Editors and search live in portals, outside the shell that follows the keyboard. */
+:root[data-keyboard] .keyboard-editor {
+  top: calc(var(--visible-top, 0px) + max(6px, env(safe-area-inset-top)));
+  bottom: auto;
+  height: calc(var(--visible-height, 100dvh) - max(6px, env(safe-area-inset-top)));
+}
+:root[data-keyboard] .keyboard-search {
+  top: calc(var(--visible-top, 0px) + max(8px, env(safe-area-inset-top)));
+}
+:root[data-keyboard] .keyboard-search [cmdk-list] {
+  max-height: calc(var(--visible-height, 100dvh) - max(8px, env(safe-area-inset-top)) - 66px);
+}
+:root[data-keyboard] [data-quick-add] {
+  max-height: clamp(44px, calc(var(--visible-height, 100dvh) - 155px), 84px);
+}
 :root[data-keyboard] .app-shell {
   top: var(--visible-top, 0px);
   bottom: auto;

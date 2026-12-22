@@ -56,7 +56,7 @@ export function EventEditorHost({ mobile }: { mobile: boolean }) {
           className={cn(
             "z-50 flex flex-col outline-none",
             mobile
-              ? "sheet fixed inset-x-0 top-[max(12px,env(safe-area-inset-top))] bottom-0 rounded-t-[22px] data-[state=open]:animate-[tab-in_200ms_ease-out]"
+              ? "sheet keyboard-editor fixed inset-x-0 top-[max(12px,env(safe-area-inset-top))] bottom-0 rounded-t-[22px] data-[state=open]:animate-[tab-in_200ms_ease-out]"
               : "glass-strong fixed top-1/2 left-1/2 max-h-[min(720px,calc(100dvh-32px))] w-[min(500px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 rounded-[22px] data-[state=open]:animate-[dialog-in_180ms_cubic-bezier(0.32,0.72,0,1)]",
           )}
         >
@@ -174,9 +174,9 @@ function EditorForm({ eventId, initial, mobile, draftRef, unfinished, forget }: 
         }
       }}
     >
-      <div data-sheet-header className="flex shrink-0 items-center gap-2 px-5 pt-4 pb-1">
+      <div data-sheet-header className="flex shrink-0 items-center gap-2 px-5 pt-4 pb-1 keyboard:pt-0">
         <Dialog.Title className="flex-1 text-[13px] font-medium text-ink-3">{eventId ? t("Edit event") : t("New event")}</Dialog.Title>
-        <Dialog.Close aria-label={t("Close")} className="-mr-2 flex size-8 items-center justify-center rounded-[9px] text-ink-3 transition-colors hover:bg-hover hover:text-ink">
+        <Dialog.Close aria-label={t("Close")} className="-mr-2 flex size-8 pointer-coarse:size-11 items-center justify-center rounded-[9px] text-ink-3 transition-colors hover:bg-hover hover:text-ink">
           <X size={16} />
         </Dialog.Close>
       </div>
@@ -363,7 +363,7 @@ function EditorForm({ eventId, initial, mobile, draftRef, unfinished, forget }: 
         </Line>
       </div>
 
-      <div className={cn("flex shrink-0 items-center gap-2 border-t border-line px-5 py-3", mobile && "pb-[max(12px,var(--safe-bottom))]")}>
+      <div className={cn("flex shrink-0 items-center gap-2 border-t border-line px-5 py-3", mobile && "gap-1 px-3 pb-[max(12px,var(--safe-bottom))] keyboard:py-1 [&_button]:h-11 [&_button]:px-2.5")}>
         {eventId && original && (
           <button type="button" onClick={() => askDelete(original)} className="flex h-9 items-center gap-1.5 rounded-[11px] px-3 text-[13px] font-medium text-danger hover:bg-hover">
             <Trash2 size={14} /> {t("Delete")}

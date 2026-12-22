@@ -150,8 +150,21 @@ export function TaskList({ mobile }: { mobile?: boolean }) {
     return () => box.removeEventListener("touchmove", still);
   }, [mobile]);
 
+  // Blurring quick entry collapses its controls and moves the button or row under
+  // the finger between mousedown and click. Keep it still until the click lands.
+  const typingAbove = (e: MouseEvent<HTMLDivElement>) => {
+    const field = document.activeElement;
+    if (!(field instanceof HTMLTextAreaElement) || !field.hasAttribute("data-quick-add") || field.value) return;
+    if (!e.currentTarget.contains(field) || !e.currentTarget.contains(e.target as Node) || field.form?.contains(e.target as Node)) return;
+    return field;
+  };
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div
+      className="flex h-full min-h-0 flex-col"
+      onMouseDownCapture={(e) => { if (e.button === 0 && typingAbove(e)) e.preventDefault(); }}
+      onClickCapture={(e) => typingAbove(e)?.blur()}
+    >
       {adds && <QuickAdd view={view} mobile={mobile} />}
       <TaskStatus />
       {view === "trash" && sections.length > 0 && (
@@ -160,7 +173,7 @@ export function TaskList({ mobile }: { mobile?: boolean }) {
       <div
         ref={scroller}
         data-task-scroller
-        className={cn("min-h-0 flex-1 overflow-y-auto pb-24", mobile ? "px-1.5" : "px-3")}
+        className={cn("min-h-0 flex-1 overflow-y-auto pb-24 keyboard:pb-2", mobile ? "px-1.5" : "px-3")}
         onDragLeave={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) useTaskDrag.setState({ over: null });
         }}
@@ -216,6 +229,7 @@ function TaskStatus() {
   const textEdits = useTasks((s) => s.textEdits);
   const selected = useTasks((s) => s.selectedId && s.tasks.some((task) => task.id === s.selectedId) ? s.selectedId : null);
   const last = useTasks((s) => s.lastAdded);
+  const lists = useTasks((s) => s.lists);
   const { refresh, discard, retry, select } = useTasks.getState();
   const [waiting, setWaiting] = useState(false);
   const [outside, setOutside] = useState<Task | null>(null);
@@ -230,9 +244,11 @@ function TaskStatus() {
 
   useEffect(() => {
     if (!last) return;
-    const task = useTasks.getState().tasks.find((x) => x.id === last);
+    const remaining = last.until - Date.now();
+    if (remaining <= 0) return;
+    const task = useTasks.getState().tasks.find((x) => x.id === last.id);
     const frame = requestAnimationFrame(() => {
-      const row = document.querySelector<HTMLElement>(`[data-task="${CSS.escape(last)}"]`);
+      const row = document.querySelector<HTMLElement>(`[data-task="${CSS.escape(last.id)}"]`);
       const box = row?.closest("[data-task-scroller]")?.getBoundingClientRect();
       const bounds = row?.getBoundingClientRect();
       if (row && box && bounds && bounds.top >= box.top && bounds.bottom <= box.bottom) {
@@ -245,7 +261,7 @@ function TaskStatus() {
     const timer = setTimeout(() => {
       setOutside(null);
       useTasks.setState({ lastAdded: null });
-    }, 6500);
+    }, remaining);
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
@@ -279,10 +295,13 @@ function TaskStatus() {
           )}
         </div>
       ))}
-      {outside && (
+      {outside && outside.id === last?.id && (
         <div className="mb-1 flex items-center gap-2 rounded-xl bg-accent-soft pl-3 text-accent-text">
-          <span className="min-w-0 flex-1 truncate">{t("Saved")} · {dueLabel(outside, now) || t("No date")} · {outside.title}</span>
-          <button className="min-h-11 shrink-0 px-3 font-semibold" onClick={() => { select(outside.id); setOutside(null); }}>{t("Open task")}</button>
+          <div className="min-w-0 flex-1 py-1.5">
+            <div className="truncate font-medium">{t("Saved")} · {outside.title}</div>
+            <div className="truncate">{dueLabel(outside, now) || t("No date")} · {lists.find((l) => l.id === outside.listId)?.name ?? t("No category")}</div>
+          </div>
+          <button className="min-h-11 shrink-0 px-3 font-semibold" onClick={() => { select(outside.id); useTasks.setState({ lastAdded: null }); setOutside(null); }}>{t("Open task")}</button>
         </div>
       )}
     </div>
@@ -312,6 +331,7 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
     const resize = () => {
       el.style.height = "auto";
       el.style.height = `${el.scrollHeight}px`;
+      if (el === document.activeElement && el.selectionStart === el.value.length) el.scrollTop = el.scrollHeight;
     };
     resize();
     const observer = new ResizeObserver(resize);
@@ -324,16 +344,17 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
   const date = parsed.due !== undefined ? { due: parsed.due, time: parsed.time ?? null, repeat: base.repeat } : base;
   const priority = parsed.priority ?? draft.priority ?? 0;
   const tooLong = parsed.title.length > TASK_TITLE_LIMIT;
-  const ready = !!parsed.title && !tooLong;
+  const missingList = listId !== null && !list;
+  const ready = !!parsed.title && !tooLong && !missingList;
   // Move recognized suffixes into the controls so a later manual choice always wins.
   const pick = (patch: Partial<QuickDraft>) => {
-    useTaskDraft.setState({ text: parsed.title, date, priority, ...patch });
+    useTaskDraft.setState({ text: parsed.title, date, priority, listId, ...patch });
     if (!mobile) requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
   };
 
   const submit = (keepTyping = false) => {
     if (!ready) return;
-    useTasks.getState().add({ title: parsed.title, ...date, priority, listId: list?.id ?? null });
+    useTasks.getState().add({ title: parsed.title, ...date, priority, listId });
     if (parsed.due !== undefined || parsed.priority !== undefined) track("taskQuick");
     useTaskDraft.setState({ text: "" }, true);
     if (mobile && !keepTyping) input.current?.blur();
@@ -352,6 +373,7 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
         <Plus size={16} className="mt-3.5 ml-1 shrink-0 text-ink-3" />
         <textarea
           ref={input}
+          data-no-swipe
           rows={1}
           value={text}
           onChange={(e) => {
@@ -396,6 +418,8 @@ export function TaskOptions({ date, priority, listId, pick }: {
   const now = new Date(useNow());
   const lists = useTasks((s) => s.lists);
   const list = lists.find((l) => l.id === listId);
+  const loaded = useTasks((s) => s.ready || s.loadFailed);
+  const label = list?.name ?? (listId === null ? t("No category") : loaded ? t("Choose a category") : t("Loading…"));
   return (
     <>
       <DatePicker value={date} onChange={(value) => pick({ date: value })}>
@@ -405,11 +429,11 @@ export function TaskOptions({ date, priority, listId, pick }: {
           {date.repeat && <Repeat size={12} />}
         </button>
       </DatePicker>
-      {lists.length > 0 && (
+      {(lists.length > 0 || listId !== null) && (
         <DropdownMenu.Root modal={false}>
-          <DropdownMenu.Trigger type="button" aria-label={list?.name ?? t("No category")} className="flex h-11 min-w-11 flex-1 items-center gap-1.5 rounded-lg px-2 text-ink-2 hover:bg-hover">
+          <DropdownMenu.Trigger type="button" aria-label={label} className="flex h-11 min-w-11 flex-1 items-center gap-1.5 rounded-lg px-2 text-ink-2 hover:bg-hover">
             {list ? <ListIcon list={list} /> : <Tag size={15} className="shrink-0" />}
-            <span className="truncate">{list?.name ?? t("No category")}</span>
+            <span className={cn("truncate", listId && !list && loaded && "text-danger")}>{label}</span>
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content collisionPadding={8} onCloseAutoFocus={(e) => e.preventDefault()} className={cn(menuContentClass, "max-h-[min(50dvh,var(--radix-dropdown-menu-content-available-height))] w-[220px] overflow-y-auto")}>
@@ -742,7 +766,7 @@ const TaskRow = memo(function TaskRow({ task, mobile, line, nextId, onDragOver }
       onMouseDown={(e) => !mobile && e.shiftKey && e.preventDefault()}
       className={cn(
         "group/task relative flex cursor-default items-center gap-3 rounded-[10px] pr-3 pl-3 transition-[background-color,scale,box-shadow]",
-        mobile ? "h-12 [-webkit-touch-callout:none] select-none" : "h-11",
+        mobile ? "min-h-[52px] [-webkit-touch-callout:none] select-none" : "h-11",
         selected || checked ? "bg-selected" : "hover:bg-hover",
         // Held by a finger: lifted off the list, ready to move.
         held && "z-10 scale-[1.02] bg-solid shadow-[var(--shadow-panel)]",
@@ -774,7 +798,7 @@ const TaskRow = memo(function TaskRow({ task, mobile, line, nextId, onDragOver }
                 e.currentTarget.click();
               }
             }}
-            className={cn("min-w-0 flex-1 truncate text-[14px]", done || trashed ? "text-ink-3" : "text-ink", done && "line-through decoration-ink-3/60", !task.title && "text-ink-3 italic")}>
+            className={cn("min-w-0 flex-1 text-[14px]", mobile ? "line-clamp-2 py-0.5 leading-[18px] wrap-anywhere" : "truncate", done || trashed ? "text-ink-3" : "text-ink", done && "line-through decoration-ink-3/60", !task.title && "text-ink-3 italic")}>
             <span
               // On the computer a click on the words rewrites them right here; the task opens alongside as with any click.
               onClick={editable ? (e) => !e.shiftKey && !e.metaKey && !e.ctrlKey && setEditing(caretAt(e)) : undefined}
@@ -877,6 +901,7 @@ function SwipeTask({ task, enabled, children }: { task: Task; enabled: boolean; 
     if (!el) return;
     let touch: { x: number; y: number; decided: boolean | null } | null = null;
     const start = (e: TouchEvent) => {
+      if (touch?.decided) x.jump(0);
       const f = e.touches.length === 1 ? e.touches[0] : null;
       touch = f && actions.current.enabled && f.clientX > EDGE ? { x: f.clientX, y: f.clientY, decided: null } : null;
     };
@@ -896,10 +921,11 @@ function SwipeTask({ task, enabled, children }: { task: Task; enabled: boolean; 
       const along = dx - Math.sign(dx) * 10;
       x.set(along < 0 && !actions.current.left ? along * 0.15 : along);
     };
-    const end = () => {
+    const end = (e: TouchEvent) => {
       const was = touch;
       touch = null;
       if (!was?.decided) return;
+      if (e.type === "touchcancel" || !actions.current.enabled || holding) return x.jump(0);
       const v = x.get();
       const action = v >= SWIPE_AT ? actions.current.right : v <= -SWIPE_AT ? actions.current.left : null;
       if (!action) return void animate(x, 0, { type: "spring", stiffness: 620, damping: 42 });

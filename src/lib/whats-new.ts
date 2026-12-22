@@ -65,6 +65,14 @@ export type NewsAction =
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: "2026-12-22-task-drafts",
+    date: "2026-12-22",
+    icon: "tasks",
+    action: "tasks",
+    title: tk("Keep writing a task after a reload"),
+    body: tk("Reopen Tasks or choose Create task from email again in the same conversation. This tab remembers your draft, date, category and priority. On your phone, going back from a task also returns you to your search results."),
+  },
+  {
     id: "2026-12-22-email-task",
     date: "2026-12-22",
     icon: "tasks",

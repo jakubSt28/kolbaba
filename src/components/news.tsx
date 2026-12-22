@@ -275,7 +275,7 @@ export function NewsHost({ mobile }: { mobile: boolean }) {
   return (
     <>
       <NewsDialog mobile={mobile} />
-      <AnimatePresence>{mail && !busy && stamp && <StampCard key={stamp} id={stamp} mobile={mobile} />}</AnimatePresence>
+      <AnimatePresence>{!mobile && mail && !busy && stamp && <StampCard key={stamp} id={stamp} mobile={mobile} />}</AnimatePresence>
     </>
   );
 }

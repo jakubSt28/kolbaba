@@ -279,8 +279,9 @@ function Swipeable({
           cancelPress();
           busy.current = true;
         }}
-        onDragEnd={(_, info) => {
+        onDragEnd={(event, info) => {
           setTimeout(() => (busy.current = false), 60);
+          if (event.type === "pointercancel" || event.type === "touchcancel") return x.jump(0);
           const action = info.offset.x < -THRESHOLD || info.velocity.x < -800 ? left : info.offset.x > THRESHOLD ? right : null;
           if (!action) return;
           if (action.leaves) {

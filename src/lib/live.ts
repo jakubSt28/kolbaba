@@ -340,11 +340,11 @@ export async function claimDevice(userId: string): Promise<boolean> {
 }
 
 export async function clearSnapshots() {
+  clearUnsavedTasks();
   try {
     localStorage.removeItem(LAST_USER_KEY);
     // Emails waiting for a signal are someone's drafts too: they don't stay for whoever signs in next.
     writeQueue([]);
-    clearUnsavedTasks();
     await (await cacheDb()).clear("snapshots");
   } catch {}
 }

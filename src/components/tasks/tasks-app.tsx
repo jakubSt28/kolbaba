@@ -10,7 +10,7 @@ import { useBackButton } from "@/lib/back-button";
 import { useSwipe } from "@/lib/gestures";
 import { t, tn } from "@/lib/i18n";
 import { LIVE } from "@/lib/live";
-import { isFolded, sortOf, useTasks } from "@/lib/tasks/store";
+import { isFolded, sortOf, useTasks, watchTaskDraft } from "@/lib/tasks/store";
 import type { TaskSort, TaskView } from "@/lib/tasks/types";
 import { useMail } from "@/lib/store";
 import { cn, isTypingTarget } from "@/lib/utils";
@@ -31,7 +31,9 @@ function useTasksData() {
   const open = useCalendar((s) => s.mode === "tasks");
   const owner = useMail((s) => s.user?.id);
   useEffect(() => {
-    if (LIVE && open && owner) useTasks.getState().recover(owner);
+    if (!LIVE || !open || !owner) return;
+    useTasks.getState().recover(owner);
+    return watchTaskDraft(owner);
   }, [open, owner]);
   useEffect(() => {
     if (!open) return;
@@ -144,7 +146,7 @@ function ViewMenus({ view, round }: { view: TaskView; round?: boolean }) {
   const done = sections.find((x) => x.done);
   const doneFolded = useTasks((s) => (done ? isFolded(s.folded, view, done) : false));
   const { setSort, setFolded, emptyTrash } = useTasks.getState();
-  const button = round ? "glass press flex size-10 shrink-0 items-center justify-center rounded-full text-ink outline-none" : iconButton;
+  const button = round ? "glass press flex size-11 shrink-0 items-center justify-center rounded-full text-ink outline-none" : iconButton;
 
   const filtered = useTasks((s) => s.filter.length > 0);
   if (view === "trash") {
@@ -270,8 +272,8 @@ export function MobileTasks() {
       {checked.length > 0 ? (
         <TaskSelectionTop count={checked.length} />
       ) : (
-        <div className="flex shrink-0 items-center gap-2 px-3 pt-[max(14px,env(safe-area-inset-top))] pb-2">
-          <button aria-label={t("Views and categories")} onClick={() => setDrawerOpen(true)} className="glass press flex size-10 shrink-0 items-center justify-center rounded-full text-ink">
+        <div className="flex shrink-0 items-center gap-2 px-3 pt-[max(14px,env(safe-area-inset-top))] pb-2 keyboard:hidden">
+          <button aria-label={t("Views and categories")} onClick={() => setDrawerOpen(true)} className="glass press flex size-11 shrink-0 items-center justify-center rounded-full text-ink">
             <Menu size={19} />
           </button>
           <span className="flex-1" />
@@ -279,8 +281,8 @@ export function MobileTasks() {
           <ViewMenus view={view} round />
         </div>
       )}
-      <h1 className="shrink-0 truncate px-4 pb-2 text-[28px] leading-tight font-bold tracking-[-0.03em]">{title}</h1>
-      <FilterChips className="shrink-0 px-4 pb-2" />
+      <h1 className="shrink-0 truncate px-4 pb-2 keyboard:pt-[max(6px,env(safe-area-inset-top))] keyboard:text-[16px] keyboard:pb-1 text-[28px] leading-tight font-bold tracking-[-0.03em]">{title}</h1>
+      <FilterChips className="shrink-0 px-4 pb-2 keyboard:hidden" />
       <div className="mx-2 mb-[calc(var(--tab-bar-space)+10px)] min-h-0 flex-1 overflow-hidden rounded-[20px] bg-solid pt-1 shadow-[var(--shadow-panel)]">
         <TaskList mobile />
       </div>

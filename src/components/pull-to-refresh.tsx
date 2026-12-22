@@ -29,6 +29,10 @@ export function usePullToRefresh(scroller: RefObject<HTMLElement | null>, enable
     const st = state.current;
 
     const onStart = (e: TouchEvent) => {
+      if (st.active) {
+        st.active = false;
+        pull.jump(0);
+      }
       if (st.refreshing || e.touches.length !== 1 || el.scrollTop > 0) return;
       st.startY = e.touches[0].clientY;
       st.active = true;
@@ -53,10 +57,10 @@ export function usePullToRefresh(scroller: RefObject<HTMLElement | null>, enable
         if (armed) haptic("tick");
       }
     };
-    const onEnd = () => {
+    const onEnd = (e: TouchEvent) => {
       if (!st.active) return;
       st.active = false;
-      if (pull.get() < TRIGGER) {
+      if (e.type === "touchcancel" || pull.get() < TRIGGER) {
         void animate(pull, 0, { type: "spring", stiffness: 420, damping: 36 });
         return;
       }

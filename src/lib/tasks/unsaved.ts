@@ -1,4 +1,44 @@
-import { TASK_ID, type Task } from "./types";
+import { dayKey, parseDay } from "../calendar/dates";
+import { parseRule } from "./repeat";
+import { LIST_ID, PRIORITIES, TASK_ID, type Task } from "./types";
+import type { QuickDraft } from "./store";
+
+// Unsubmitted text belongs to this tab. A task started from mail belongs to its conversation.
+const draftPrefix = "kolbaba:task-draft:";
+const draftKey = (threadId?: string) => draftPrefix + (threadId ? "mail:" + threadId : "quick");
+
+export function rememberDraft(owner: string | undefined, draft: QuickDraft | null, threadId?: string) {
+  if (!owner) return;
+  try {
+    if (draft && (draft.text || draft.date || draft.priority || draft.listId !== undefined)) {
+      sessionStorage.setItem(draftKey(threadId), JSON.stringify({ owner, draft }));
+    } else sessionStorage.removeItem(draftKey(threadId));
+  } catch {
+    // Typing must still work when storage is disabled or full.
+  }
+}
+
+export function recoverDraft(owner: string | undefined, threadId?: string): QuickDraft | null {
+  if (!owner) return null;
+  try {
+    const record = JSON.parse(sessionStorage.getItem(draftKey(threadId)) ?? "null");
+    if (record?.owner !== owner) return null;
+    const { text, date, priority, listId } = record.draft;
+    if (typeof text !== "string" || (priority !== undefined && !PRIORITIES.includes(priority))) return null;
+    if (listId != null && (typeof listId !== "string" || !LIST_ID.test(listId))) return null;
+    const result: QuickDraft = { text, priority, listId };
+    if (date !== undefined) {
+      const { due, time, repeat } = date;
+      if (due !== null && (typeof due !== "string" || dayKey(parseDay(due)) !== due)) return null;
+      if (time !== null && (!due || typeof time !== "string" || !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time))) return null;
+      if (repeat !== null && (!due || typeof repeat !== "string" || !parseRule(repeat))) return null;
+      result.date = { due, time, repeat };
+    }
+    return result;
+  } catch {
+    return null;
+  }
+}
 
 // One record per submission so that two open windows never overwrite each other's work.
 // Only a signed-in user can recover their own tasks. A retry reuses the original task ID.
@@ -21,7 +61,7 @@ export function forgetTask(id: string) {
 
 export function clearUnsavedTasks() {
   try {
-    for (const key of Object.keys(sessionStorage)) if (key.startsWith(editPrefix)) sessionStorage.removeItem(key);
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith(editPrefix) || key.startsWith(draftPrefix)) sessionStorage.removeItem(key);
   } catch {}
   try {
     for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key);

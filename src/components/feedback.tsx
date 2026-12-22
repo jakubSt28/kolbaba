@@ -192,7 +192,7 @@ export function FeedbackHost({ mobile }: { mobile: boolean }) {
   const busy = useMail((s) => s.settingsOpen || s.paletteOpen);
   return (
     <>
-      <AnimatePresence>{(nps || mode === "nps") && !busy && <NpsCard key="nps" mobile={mobile} />}</AnimatePresence>
+      <AnimatePresence>{((!mobile && nps) || mode === "nps") && !busy && <NpsCard key="nps" mobile={mobile} />}</AnimatePresence>
       <IdeaDialog open={mode === "idea"} onClose={() => setFeedback(null)} />
     </>
   );

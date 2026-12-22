@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { buildMockTasks } from "./mock";
+import { buildMockLists, buildMockTasks } from "./mock";
 import { api } from "../live";
-import { useTasks } from "./store";
+import { useTaskDraft, useTasks, watchTaskDraft } from "./store";
 import type { TasksPage } from "./types";
-import { recoverTasks, rememberTask, rememberText, recoverText, clearUnsavedTasks } from "./unsaved";
+import { recoverDraft, rememberDraft, recoverTasks, rememberTask, rememberText, recoverText, clearUnsavedTasks } from "./unsaved";
 
 vi.mock("../live", async (original) => ({
   ...await original<typeof import("../live")>(),
@@ -128,14 +128,63 @@ it("keeps the newest local text when the previous write finishes late", async ()
   expect(state().tasks[0].title).toBe("Third");
 });
 
-it("recovers only this account's notes after a reload and blocks retry on a conflicting edit", async () => {
-  const task = buildMockTasks()[0];
+function mockSession() {
   const data: Record<string, string> = {};
   vi.stubGlobal("sessionStorage", Object.assign(data, {
     getItem: (key: string) => data[key],
     setItem: (key: string, value: string) => { data[key] = value; },
     removeItem: (key: string) => { delete data[key]; },
   }));
+  return data;
+}
+
+it("restores quick entry separately from mail drafts and clears each after submission", () => {
+  mockSession();
+  const draft = {
+    text: "Water the plants", priority: 2 as const, listId: buildMockLists()[0].id,
+    date: { due: "2027-01-03", time: "09:00", repeat: "FREQ=WEEKLY" },
+  };
+  rememberDraft("owner", draft);
+  rememberDraft("owner", { ...draft, text: "Read this" }, "thread");
+  expect(recoverDraft("another")).toBeNull();
+  expect(recoverDraft("owner", "another")).toBeNull();
+  const stop = watchTaskDraft("owner");
+  try {
+    expect(useTaskDraft.getState()).toEqual(draft);
+    useTaskDraft.setState({ text: "Changed" });
+    expect(recoverDraft("owner")).toEqual({ ...draft, text: "Changed" });
+    useTaskDraft.setState({ text: "" }, true);
+    expect(recoverDraft("owner")).toBeNull();
+    expect(recoverDraft("owner", "thread")?.text).toBe("Read this");
+    rememberDraft("owner", null, "thread");
+    expect(recoverDraft("owner", "thread")).toBeNull();
+    useTaskDraft.setState(draft);
+    rememberDraft("owner", draft, "thread");
+    clearUnsavedTasks();
+    expect(recoverDraft("owner")).toBeNull();
+    expect(recoverDraft("owner", "thread")).toBeNull();
+  } finally {
+    stop();
+    useTaskDraft.setState({ text: "" }, true);
+  }
+});
+
+it("ignores broken task drafts and tolerates blocked session storage", () => {
+  const data = mockSession();
+  const draft = { text: "Call", date: { due: "2027-02-31", time: null, repeat: null } };
+  rememberDraft("owner", draft);
+  expect(recoverDraft("owner")).toBeNull();
+  const key = Object.keys(data).find((key) => typeof data[key] === "string")!;
+  data[key] = "{";
+  expect(recoverDraft("owner")).toBeNull();
+  vi.stubGlobal("sessionStorage", undefined);
+  expect(() => rememberDraft("owner", draft)).not.toThrow();
+  expect(recoverDraft("owner")).toBeNull();
+});
+
+it("recovers only this account's notes after a reload and blocks retry on a conflicting edit", async () => {
+  const task = buildMockTasks()[0];
+  mockSession();
   rememberText("owner", task.id, {
     base: { title: task.title, notes: task.notes }, changes: { notes: "<p>Mine</p>" }, status: "saving",
   });

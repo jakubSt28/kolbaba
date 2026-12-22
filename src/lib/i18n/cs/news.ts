@@ -2,6 +2,9 @@ import type { Dictionary } from "..";
 
 /** What's new and tips (src/lib/whats-new.ts). */
 export const news: Dictionary = {
+  "Keep writing a task after a reload": "Rozepsaný úkol najdeš i po obnovení stránky",
+  "Reopen Tasks or choose Create task from email again in the same conversation. This tab remembers your draft, date, category and priority. On your phone, going back from a task also returns you to your search results.":
+    "Ve stejné kartě otevři Úkoly nebo ve stejné konverzaci znovu vyber Vytvořit úkol z e-mailu. Zůstane ti text, termín, kategorie i priorita. Na mobilu se z detailu úkolu také vrátíš zpět k výsledkům hledání.",
   "Create a task from an email": "Vytvoř si úkol z e-mailu",
   "Open a conversation and choose Create task from email in the More menu. Edit the subject, choose a date and save without leaving your email. The task includes a link back to the conversation.":
     "V otevřené konverzaci vyber pod třemi tečkami Vytvořit úkol z e-mailu. Uprav předmět, nastav termín a ulož úkol přímo v poště. Z úkolu se jedním klepnutím vrátíš do konverzace.",
