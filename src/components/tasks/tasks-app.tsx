@@ -267,7 +267,7 @@ export function MobileTasks() {
   useBackButton(selected, close);
   const adds = view !== "completed" && view !== "trash";
   const adding = useTasks((s) => s.addFocus > 0);
-  const drafted = useTaskDraft((s) => !!s.text.trim());
+  const drafted = useTaskDraft((s) => !!s.text.trim() || !!s.description?.trim());
   const screen = useDrawerSwipe(!checked.length && !selected && !adding);
 
   return (

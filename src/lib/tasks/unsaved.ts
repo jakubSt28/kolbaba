@@ -10,7 +10,7 @@ const draftKey = (threadId?: string) => draftPrefix + (threadId ? "mail:" + thre
 export function rememberDraft(owner: string | undefined, draft: QuickDraft | null, threadId?: string) {
   if (!owner) return;
   try {
-    if (draft && (draft.text || draft.date || draft.priority || draft.listId !== undefined)) {
+    if (draft && (draft.text || draft.description || draft.date || draft.priority || draft.listId !== undefined)) {
       sessionStorage.setItem(draftKey(threadId), JSON.stringify({ owner, draft }));
     } else sessionStorage.removeItem(draftKey(threadId));
   } catch {
@@ -23,10 +23,11 @@ export function recoverDraft(owner: string | undefined, threadId?: string): Quic
   try {
     const record = JSON.parse(sessionStorage.getItem(draftKey(threadId)) ?? "null");
     if (record?.owner !== owner) return null;
-    const { text, date, priority, listId } = record.draft;
+    const { text, description, date, priority, listId } = record.draft;
     if (typeof text !== "string" || (priority !== undefined && !PRIORITIES.includes(priority))) return null;
     if (listId != null && (typeof listId !== "string" || !LIST_ID.test(listId))) return null;
     const result: QuickDraft = { text, priority, listId };
+    if (typeof description === "string") result.description = description;
     if (date !== undefined) {
       const { due, time, repeat } = date;
       if (due !== null && (typeof due !== "string" || dayKey(parseDay(due)) !== due)) return null;

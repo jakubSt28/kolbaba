@@ -207,3 +207,51 @@ it("recovers only this account's notes after a reload and blocks retry on a conf
   clearUnsavedTasks();
   expect(recoverText("owner")).toEqual({});
 });
+
+it("retries a corrected task with the same ID and link, keeping the next task intact", async () => {
+  const post = vi.mocked(api.post).mockRejectedValueOnce(new Error("offline")).mockImplementation(async (_, body) => body);
+  const a = state().add({ title: "First", notes: '<p><a href="https://mail.example.com/?thread=demo">Open</a></p>' });
+  const b = state().add({ title: "Second" });
+  await vi.waitFor(() => expect(state().submissions[0].saving).toBe(false));
+  const corrected = { ...a, title: "Corrected", listId: buildMockLists()[0].id, priority: 3 as const, due: "2027-01-03", time: "09:00" };
+  state().retry(a.id, corrected);
+  state().retry(a.id, corrected);
+  await vi.waitFor(() => expect(state().submissions).toEqual([]));
+  expect(post).toHaveBeenCalledTimes(3);
+  expect(state().tasks[0]).toMatchObject({ title: "Corrected", id: a.id, notes: a.notes, time: "09:00", priority: 3, listId: corrected.listId });
+  expect(state().tasks[1].id).toBe(b.id);
+});
+
+it("keeps a correction if the first write succeeded and only its response got lost", async () => {
+  const post = vi.mocked(api.post).mockRejectedValueOnce(new Error("lost response"));
+  const original = state().add({ title: "Agenda" });
+  await vi.waitFor(() => expect(state().submissions[0].saving).toBe(false));
+  const corrected = { ...original, due: "2027-02-01" };
+  post.mockResolvedValueOnce(original).mockImplementation(async (_, body) => body);
+  state().retry(original.id, corrected);
+  await vi.waitFor(() => expect(state().submissions[0].conflict).toBe(true));
+  vi.mocked(api.get).mockResolvedValueOnce({ ...empty, tasks: [original] });
+  await state().refresh();
+  expect(state().tasks).toEqual([original]);
+  expect(state().submissions[0].task).toEqual(corrected);
+  expect(post).toHaveBeenCalledTimes(2);
+  state().copySubmission(original.id);
+  state().copySubmission(original.id);
+  await vi.waitFor(() => expect(state().submissions).toEqual([]));
+  expect(post).toHaveBeenCalledTimes(3);
+  expect(state().tasks[0].id).not.toBe(original.id);
+  expect(state().tasks[0].due).toBe(corrected.due);
+  expect(state().tasks[1]).toEqual(original);
+});
+
+it("does not lose an edit when refresh confirms the original while editing", async () => {
+  const post = vi.mocked(api.post).mockRejectedValueOnce(new Error("lost response"));
+  const task = state().add({ title: "First" });
+  await vi.waitFor(() => expect(state().submissions[0].saving).toBe(false));
+  vi.mocked(api.get).mockResolvedValueOnce({ ...empty, tasks: [task] });
+  await state().refresh();
+  expect(state().submissions).toEqual([]);
+  state().retry(task.id, { ...task, title: "Edited" });
+  expect(post).toHaveBeenCalledOnce();
+  expect(state().submissions[0]).toMatchObject({ conflict: true, task: { title: "Edited" } });
+});

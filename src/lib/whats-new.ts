@@ -65,6 +65,14 @@ export type NewsAction =
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    id: "2026-12-22-task-description",
+    date: "2026-12-22",
+    icon: "tasks",
+    action: "tasks",
+    title: tk("Add a description as you create a task"),
+    body: tk("On your phone, tap the lines above the keyboard to add details. If the title is too long, move the text to the description and edit the suggested title. If a task fails to save, you can edit it before trying again."),
+  },
+  {
     id: "2026-12-22-task-sheet",
     date: "2026-12-22",
     icon: "tasks",

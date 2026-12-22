@@ -3,9 +3,12 @@
 import { AlignLeft, ArchiveRestore, ArrowUp, CalendarDays, Check, ChevronDown, ChevronRight, CircleCheckBig, CircleSlash, GripVertical, Inbox, Plus, Repeat, Sun, Sunrise, Tag, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
 import { animate, motion, useMotionValue, useMotionValueEvent, useTransform } from "motion/react";
 import { ContextMenu, Dialog, DropdownMenu } from "radix-ui";
+import { flushSync } from "react-dom";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { create } from "zustand";
 import { t, tn } from "@/lib/i18n";
+import { DESCRIPTION_HTML_LIMIT, descriptionHtml } from "@/lib/tasks/description";
+import { DraftDescription } from "./draft-description";
 import { dayFrom, dropPlace, droppedInto, dueLabel, isOverdue, parseQuickAdd, priorityLabel, sectionsOf, type TaskSection } from "@/lib/tasks/logic";
 import { canReorder, categoriesOf, isFolded, pickedWith, sortOf, useTasks, useTaskDraft, type QuickDraft, type BulkPatch } from "@/lib/tasks/store";
 import { PRIORITIES, TASK_TITLE_LIMIT, TRASH_DAYS, type Priority, type Task, type TaskView } from "@/lib/tasks/types";
@@ -232,7 +235,8 @@ function TaskStatus({ inSheet = false }: { inSheet?: boolean }) {
   const selected = useTasks((s) => s.selectedId && s.tasks.some((task) => task.id === s.selectedId) ? s.selectedId : null);
   const last = useTasks((s) => s.lastAdded);
   const lists = useTasks((s) => s.lists);
-  const { refresh, discard, retry, select } = useTasks.getState();
+  const { refresh, discard, retry, copySubmission, select } = useTasks.getState();
+  const [editing, setEditing] = useState<Task | null>(null);
   const [waiting, setWaiting] = useState(false);
   const [outside, setOutside] = useState<Task | null>(null);
   const now = new Date(useNow());
@@ -271,7 +275,7 @@ function TaskStatus({ inSheet = false }: { inSheet?: boolean }) {
   }, [last, inSheet]);
 
   return (
-    <div className={cn("mx-3 shrink-0 overflow-y-auto text-[13px]", inSheet ? "max-h-[min(100px,30dvh)]" : "max-h-[35%]")} role="status" aria-live="polite">
+    <div className={cn("mx-3 overflow-y-auto text-[13px]", inSheet ? "min-h-0 max-h-[min(100px,30dvh)]" : "max-h-[35%] shrink-0")} role="status" aria-live="polite">
       {failed && (
         <div className="flex items-center justify-between gap-2 text-danger">
           {t("Couldn't load tasks.")}
@@ -279,24 +283,31 @@ function TaskStatus({ inSheet = false }: { inSheet?: boolean }) {
         </div>
       )}
       {Object.keys(textEdits).map((id) => id !== selected && <TextSaveStatus key={id} id={id} />)}
-      {submissions.map(({ task, saving, reason }) => saving && !waiting ? null : (
-        <div key={task.id} className="mb-1 flex items-center gap-1 rounded-xl bg-hover pl-3 pr-1">
-          <div className="min-w-0 flex-1 py-1.5">
-            <div className="line-clamp-2 wrap-anywhere font-medium">{task.title}</div>
-            <div className={saving ? "text-ink-2" : "text-danger"}>{[saving ? t("Saving…") : t("Not saved"), dueLabel(task, now), reason].filter(Boolean).join(" · ")}</div>
+      {submissions.map(({ task, saving, reason, conflict }) => saving && !waiting ? null : (
+        <div key={task.id} className="mb-1 rounded-xl bg-hover px-2">
+          <div className="flex items-center gap-1.5 pt-1.5 font-medium">
+            {task.priority > 0 && <PriorityFlag priority={task.priority} size={14} />}
+            <span className="truncate">{task.title}</span>
+          </div>
+          <div className={cn("truncate", saving ? "text-ink-2" : "text-danger")}>
+            {[saving ? t("Saving…") : conflict ? t("A different version was saved.") : t("Not saved"), reason, dueLabel(task, now), lists.find((l) => l.id === task.listId)?.name].filter(Boolean).join(" · ")}
           </div>
           {!saving && (
-            <>
-              <button onClick={() => retry(task.id)} className="min-h-11 shrink-0 px-1.5 font-semibold">{t("Try again")}</button>
+            <div className="flex items-center gap-1">
+              <button onClick={() => setEditing(task)} className="min-h-11 px-1.5 font-semibold">{t("Edit")}</button>
+              <button onClick={() => conflict ? copySubmission(task.id) : retry(task.id)} className="min-h-11 px-1.5 font-semibold text-accent-text">
+                {conflict ? t("Save as new task") : t("Try again")}
+              </button>
               <button
                 aria-label={t("Discard")}
-                className="flex size-11 shrink-0 items-center justify-center"
+                className="ml-auto flex size-11 shrink-0 items-center justify-center"
                 onClick={() => confirmAction({ title: t("Discard this unsaved task?"), message: task.title, confirmLabel: t("Discard"), onConfirm: () => discard(task.id) })}
               ><X size={16} /></button>
-            </>
+            </div>
           )}
         </div>
       ))}
+      {editing && <RetryEditor task={editing} close={() => setEditing(null)} />}
       {outside && outside.id === last?.id && (
         <div className="mb-1 flex items-center gap-2 rounded-xl bg-accent-soft pl-3 text-accent-text">
           <div className="min-w-0 flex-1 py-1.5">
@@ -307,6 +318,64 @@ function TaskStatus({ inSheet = false }: { inSheet?: boolean }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Edit a failed submission separately so the next task can stay in quick entry. */
+function RetryEditor({ task, close }: { task: Task; close: () => void }) {
+  const [draft, setDraft] = useState(task);
+  const title = draft.title.trim();
+  const missingList = useTasks((s) => draft.listId !== null && !s.lists.some((list) => list.id === draft.listId));
+  const saved = useTasks((s) => s.tasks.find((item) => item.id === task.id));
+  const tooLong = title.length > TASK_TITLE_LIMIT;
+  const ready = !!title && !tooLong && !missingList;
+  useBackButton(true, close);
+  const submit = () => {
+    if (!ready) return;
+    useTasks.getState().retry(task.id, { ...draft, title });
+    close();
+  };
+  return (
+    <Dialog.Root open onOpenChange={(open) => !open && close()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40" />
+        <Dialog.Content
+          data-no-swipe
+          aria-describedby={undefined}
+          className="keyboard-sheet fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[90dvh] max-w-lg overflow-y-auto overscroll-contain rounded-t-[22px] bg-solid px-3 pt-1 pb-[max(12px,var(--safe-bottom))] text-ink shadow-[var(--shadow-float)] outline-none keyboard:pb-1 min-[900px]:bottom-auto min-[900px]:top-1/2 min-[900px]:-translate-y-1/2 min-[900px]:rounded-[22px]"
+        >
+          <div className="flex items-center justify-between pl-2">
+            <Dialog.Title className="font-semibold">{t("Edit unsaved task")}</Dialog.Title>
+            <Dialog.Close aria-label={t("Close")} className="flex size-11 items-center justify-center rounded-full hover:bg-hover"><X size={18} /></Dialog.Close>
+          </div>
+          {saved && <p className="px-2 pb-2 text-[13px] text-ink-2">{t("Saved")} · {saved.title} · {dueLabel(saved, new Date()) || t("No date")}</p>}
+          <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
+            <textarea
+              rows={2}
+              aria-label={t("Title")}
+              aria-invalid={tooLong}
+              value={draft.title}
+              onChange={(e) => setDraft({ ...draft, title: e.target.value.replace(/[\r\n]+/g, " ") })}
+              enterKeyHint="send"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  submit();
+                }
+              }}
+              className="block w-full resize-none rounded-xl bg-hover px-2 py-2 text-[16px] leading-5 outline-none focus:ring-1 focus:ring-accent"
+            />
+            {tooLong && <div role="alert" className="px-2 text-[13px] text-danger">{t("Shorten the title to {limit} characters.", { limit: TASK_TITLE_LIMIT })}</div>}
+            <div className="flex items-center gap-1 text-[13px]">
+              <TaskOptions date={{ due: draft.due, time: draft.time, repeat: draft.repeat }} priority={draft.priority} listId={draft.listId} pick={({ date, ...patch }) => setDraft((d) => ({ ...d, ...date, ...patch }))} />
+            </div>
+            <button type="submit" disabled={!ready} onMouseDown={(e) => e.preventDefault()} className="press h-11 w-full rounded-xl bg-accent text-[15px] font-medium text-on-accent disabled:opacity-50">
+              {saved ? t("Save") : t("Try again")}
+            </button>
+          </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 
@@ -372,7 +441,17 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
   const priority = parsed.priority ?? draft.priority ?? 0;
   const tooLong = parsed.title.length > TASK_TITLE_LIMIT;
   const missingList = listId !== null && !list;
-  const ready = !!parsed.title && !tooLong && !missingList;
+  const notes = descriptionHtml(draft.description);
+  const tooLarge = notes.length > DESCRIPTION_HTML_LIMIT;
+  const ready = !!parsed.title && !tooLong && !missingList && !tooLarge;
+  const changeDescription = (patch: Partial<QuickDraft>) => {
+    // When shortening a title, move recognized suffixes into the controls.
+    if (patch.text === undefined) useTaskDraft.setState({ date: base, listId, ...patch });
+    else {
+      useTaskDraft.setState({ date, priority, listId, ...patch });
+      input.current?.focus({ preventScroll: true });
+    }
+  };
   // Move recognized suffixes into the controls so a later manual choice always wins.
   const pick = (patch: Partial<QuickDraft>) => {
     useTaskDraft.setState({ text: parsed.title, date, priority, listId, ...patch });
@@ -381,7 +460,7 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
 
   const submit = () => {
     if (!ready || useTaskDraft.getState() !== draft) return;
-    useTasks.getState().add({ title: parsed.title, ...date, priority, listId });
+    useTasks.getState().add({ title: parsed.title, notes, ...date, priority, listId });
     if (parsed.due !== undefined || parsed.priority !== undefined) track("taskQuick");
     useTaskDraft.setState({ text: "" }, true);
     input.current?.focus({ preventScroll: true });
@@ -417,7 +496,7 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
           value={text}
           onChange={(e) => {
             const value = e.target.value.replace(/[ \t]*[\r\n]+[ \t]*/g, " ");
-            useTaskDraft.setState(value ? { ...draft, text: value, date: base, listId } : { text: "" }, true);
+            useTaskDraft.setState(value || draft.description || draft.priority !== undefined ? { ...draft, text: value, date: base, listId } : { text: "" }, true);
           }}
           onKeyDown={(e) => {
             if (!mobile && e.key === "Escape") e.currentTarget.blur();
@@ -440,13 +519,25 @@ function QuickAdd({ view, mobile }: { view: TaskView; mobile?: boolean }) {
           </button>
         )}
       </div>
-      {tooLong && <div role="alert" className="px-2 text-[13px] text-danger">{t("Shorten the title to {limit} characters.", { limit: TASK_TITLE_LIMIT })}</div>}
+      <DraftDescription title={parsed.title} description={draft.description} tooLarge={tooLarge} change={changeDescription} />
       <div className={cn(
         "items-center gap-1",
-        mobile ? "text-[14px]" : "border-t border-line text-[13px]",
+        mobile && draft.description !== undefined && "mt-1",
+        mobile ? "text-[14px] max-[375px]:gap-0 max-[375px]:text-[13px]" : "border-t border-line text-[13px]",
         mobile || text || draft.date || draft.priority || draft.listId !== undefined ? "flex" : "hidden group-focus-within/add:flex group-has-[[data-state=open]]/add:flex",
       )}>
         <TaskOptions date={date} priority={priority} listId={listId} pick={pick} compact={mobile} />
+        {mobile && draft.description === undefined && (
+          <button type="button" aria-label={t("Task description")} className="flex size-11 shrink-0 items-center justify-center rounded-lg text-ink-2 hover:bg-hover"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              const form = input.current?.form;
+              flushSync(() => changeDescription({ description: "" }));
+              form?.querySelector<HTMLTextAreaElement>("textarea:not([data-quick-add])")?.focus({ preventScroll: true });
+            }}>
+            <AlignLeft size={19} />
+          </button>
+        )}
         {mobile && ready && (
           <button type="submit" aria-label={t("Add task")} onMouseDown={(e) => e.preventDefault()} className="press ml-auto flex size-11 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent">
             <ArrowUp size={23} strokeWidth={2.4} />
@@ -473,16 +564,16 @@ export function TaskOptions({ date, priority, listId, pick, compact }: {
   return (
     <>
       <DatePicker value={date} onChange={(value) => pick({ date: value })}>
-        <button type="button" aria-label={t("Date")} className={cn("flex h-11 min-w-0 items-center gap-1.5 rounded-lg px-2 hover:bg-hover", compact && "order-[-2] font-medium", isOverdue({ ...date, completedAt: null }, now) ? "text-danger" : "text-accent-text")}>
+        <button type="button" aria-label={t("Date")} className={cn("flex h-11 min-w-0 items-center gap-1.5 rounded-lg px-2 hover:bg-hover", compact && "order-[-2] min-w-[72px] font-medium max-[375px]:px-1", isOverdue({ ...date, completedAt: null }, now) ? "text-danger" : "text-accent-text")}>
           <CalendarDays size={compact ? 18 : 16} className="shrink-0" />
-          <span className="truncate">{date.due ? dueLabel(date, now) : t("No date")}</span>
+          <span className={compact ? "line-clamp-2 text-left leading-4" : "truncate"}>{date.due ? dueLabel(date, now) : t("No date")}</span>
           {date.repeat && <Repeat size={12} />}
         </button>
       </DatePicker>
       {(lists.length > 0 || listId !== null) && (
         <DropdownMenu.Root modal={false}>
-          <DropdownMenu.Trigger type="button" aria-label={label} className={cn("flex h-11 min-w-11 items-center gap-1.5 rounded-lg text-ink-2 hover:bg-hover", compact && !listId ? "w-11 justify-center" : "flex-1 px-2")}>
-            {list ? <ListIcon list={list} /> : <Tag size={compact ? 19 : 15} className="shrink-0" />}
+          <DropdownMenu.Trigger type="button" aria-label={label} className={cn("flex h-11 min-w-11 items-center gap-1.5 rounded-lg text-ink-2 hover:bg-hover", compact && !listId ? "w-11 justify-center" : "flex-1 px-2", compact && listId && "min-w-[72px] max-[375px]:px-1")}>
+            {list ? <span className={compact ? "max-[375px]:hidden" : undefined}><ListIcon list={list} /></span> : <Tag size={compact ? 19 : 15} className="shrink-0" />}
             <span className={cn("truncate", compact && !listId && "hidden", listId && !list && loaded && "text-danger")}>{label}</span>
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>

@@ -33,6 +33,10 @@ export const tasks: Dictionary = {
 
   "Couldn't load tasks.": "Úkoly se nepodařilo načíst.",
   "Discard this unsaved task?": "Zahodit neuložený úkol?",
+  "Shorten the description before saving.": "Před uložením zkrať popis.",
+  "Move text to description": "Přesunout text do popisu",
+  "Edit unsaved task": "Upravit neuložený úkol",
+  "A different version was saved.": "Na serveru je jiná verze úkolu.",
   "Shorten the title to {limit} characters.": "Zkrať název na {limit} znaků.",
   Discard: "Zahodit",
   Saved: "Uloženo",

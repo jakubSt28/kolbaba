@@ -2,6 +2,9 @@ import type { Dictionary } from "..";
 
 /** What's new and tips (src/lib/whats-new.ts). */
 export const news: Dictionary = {
+  "Add a description as you create a task": "Popis přidáš rovnou při zadávání úkolu",
+  "On your phone, tap the lines above the keyboard to add details. If the title is too long, move the text to the description and edit the suggested title. If a task fails to save, you can edit it before trying again.":
+    "Na mobilu klepni na ikonu řádků nad klávesnicí a dopiš podrobnosti. Příliš dlouhý text můžeš přesunout do popisu a upravit navržený název. Když se úkol neuloží, můžeš ho před dalším pokusem opravit.",
   "Add tasks just above your keyboard": "Úkoly přidáš přímo nad klávesnicí",
   "On your phone, tap + in Tasks and start typing. Tap the arrow or press Enter to add the task and keep typing the next one. Tap outside to close the panel. A dot on + means you have a draft.":
     "Na mobilu klepni v Úkolech na + a začni psát. Šipkou nebo Enterem přidáš úkol a můžeš rovnou napsat další. Klepnutím mimo panel ho zavřeš. Tečka u + znamená, že máš rozepsaný úkol.",

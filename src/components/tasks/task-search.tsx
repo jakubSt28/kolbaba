@@ -52,7 +52,7 @@ export function TaskResults({ query, close, onPick, initialLimit = 20 }: {
         );
       })}
       {!hits.length && <Command.Item value="task-hit-none" disabled className="px-3 py-2 text-sm text-ink-2">{t("No matching tasks.")}</Command.Item>}
-      {!hits.length && !trash && !draft.text && !draft.date && !draft.priority && draft.listId === undefined && (
+      {!hits.length && !trash && !draft.text && !draft.description && (
         <Command.Item value="task-action-new" className={item} onSelect={() => {
           if (store.view === "completed") store.setView("inbox");
           store.select(null);

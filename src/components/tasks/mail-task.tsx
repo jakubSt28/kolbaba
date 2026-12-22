@@ -8,6 +8,8 @@ import { useCalendar } from "@/lib/calendar/store";
 import { t } from "@/lib/i18n";
 import { LIVE } from "@/lib/live";
 import { useMail } from "@/lib/store";
+import { descriptionHtml, DESCRIPTION_HTML_LIMIT } from "@/lib/tasks/description";
+import { DraftDescription } from "./draft-description";
 import { dayFrom } from "@/lib/tasks/logic";
 import { conversationNote } from "@/lib/tasks/mail-link";
 import { useTasks, type QuickDraft } from "@/lib/tasks/store";
@@ -17,7 +19,7 @@ import type { Thread } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { TaskOptions } from "./task-list";
 
-type MailTask = Required<QuickDraft> & { threadId: string };
+type MailTask = Required<Omit<QuickDraft, "description">> & { threadId: string; description?: string };
 const useSheet = create<{ draft: MailTask | null; original: MailTask | null }>(() => ({ draft: null, original: null }));
 const close = () => useSheet.setState({ draft: null, original: null });
 const owner = () => LIVE ? useMail.getState().user?.id : undefined;
@@ -33,7 +35,7 @@ export function openMailTask(thread: Thread) {
   };
   const saved = recoverDraft(owner(), thread.id);
   const draft = saved?.date && saved.listId !== undefined && saved.priority !== undefined
-    ? { ...original, text: saved.text, date: saved.date, priority: saved.priority, listId: saved.listId }
+    ? { ...original, text: saved.text, description: saved.description, date: saved.date, priority: saved.priority, listId: saved.listId }
     : original;
   useSheet.setState({ draft, original: saved ? original : null });
   void useTasks.getState().init();
@@ -68,6 +70,9 @@ function MailTaskForm({ draft, mobile }: { draft: MailTask; mobile: boolean }) {
   const missingList = useTasks((s) => draft.listId !== null && !s.lists.some((list) => list.id === draft.listId));
   const title = draft.text.trim();
   const tooLong = title.length > TASK_TITLE_LIMIT;
+  const description = descriptionHtml(draft.description);
+  const tooLarge = description.length > DESCRIPTION_HTML_LIMIT;
+  const compact = mobile && (tooLong || draft.description !== undefined);
   const pick = (patch: Partial<QuickDraft>) => {
     const next = { ...draft, ...patch };
     rememberDraft(owner(), next, draft.threadId);
@@ -78,8 +83,8 @@ function MailTaskForm({ draft, mobile }: { draft: MailTask; mobile: boolean }) {
     useSheet.setState({ draft: original, original: null });
   };
   const submit = () => {
-    if (!title || tooLong || missingList || !useSheet.getState().draft) return;
-    const notes = conversationNote(window.location.origin, draft.threadId, t("Open conversation"));
+    if (!title || tooLong || tooLarge || missingList || !useSheet.getState().draft) return;
+    const notes = description + conversationNote(window.location.origin, draft.threadId, t("Open conversation"));
     useTasks.getState().add({ title, notes, ...draft.date, priority: draft.priority, listId: draft.listId }, reportResult);
     rememberDraft(owner(), null, draft.threadId);
     close();
@@ -98,8 +103,8 @@ function MailTaskForm({ draft, mobile }: { draft: MailTask; mobile: boolean }) {
               : "top-1/2 left-1/2 w-[460px] -translate-x-1/2 -translate-y-1/2 rounded-[20px]",
           )}
         >
-          <div className="mb-2 flex items-center justify-between keyboard:mb-0">
-            <Dialog.Title className="font-semibold">{t("Create task from email")}</Dialog.Title>
+          <div className={cn("mb-2 flex items-center justify-between keyboard:mb-0", compact && "keyboard:absolute keyboard:top-1 keyboard:right-6 keyboard:z-10")}>
+            <Dialog.Title className={cn("font-semibold", compact && "keyboard:sr-only")}>{t("Create task from email")}</Dialog.Title>
             <Dialog.Close aria-label={t("Close")} className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-hover"><X size={18} /></Dialog.Close>
           </div>
           <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
@@ -118,18 +123,18 @@ function MailTaskForm({ draft, mobile }: { draft: MailTask; mobile: boolean }) {
                     submit();
                   }
                 }}
-                className="block w-full resize-none bg-transparent px-2 py-3 text-[16px] leading-5 outline-none"
+                className={cn("block w-full resize-none bg-transparent px-2 py-3 text-[16px] leading-5 outline-none", compact && "keyboard:py-1.5 keyboard:pr-10")}
               />
+              <DraftDescription title={title} description={draft.description} tooLarge={tooLarge} change={pick} />
               <div className="flex items-center gap-1 border-t border-line text-[13px]">
                 <TaskOptions date={draft.date} listId={draft.listId} priority={draft.priority} pick={pick} />
               </div>
             </div>
-            {tooLong && <div role="alert" className="pt-2 text-[13px] text-danger">{t("Shorten the title to {limit} characters.", { limit: TASK_TITLE_LIMIT })}</div>}
             {original && <button type="button" className="min-h-11 text-sm font-medium text-accent-text keyboard:hidden" onClick={reset}>{t("Reset to subject")}</button>}
             <Dialog.Description className="my-3 flex items-center gap-2 text-[13px] text-ink-2 keyboard:sr-only">
               <Link2 size={16} className="shrink-0" /> {t("The task will link back to this conversation.")}
             </Dialog.Description>
-            <button type="submit" onMouseDown={(e) => e.preventDefault()} disabled={!title || tooLong || missingList} className="press h-12 keyboard:mt-2 w-full rounded-xl bg-accent text-[15px] font-medium text-on-accent disabled:opacity-50">
+            <button type="submit" onMouseDown={(e) => e.preventDefault()} disabled={!title || tooLong || tooLarge || missingList} className="press h-12 keyboard:sticky keyboard:bottom-0 keyboard:mt-2 w-full rounded-xl bg-accent text-[15px] font-medium text-on-accent disabled:opacity-50">
               {t("Add task")}
             </button>
           </form>

@@ -7,7 +7,7 @@ import { useMail } from "../store";
 import { track } from "../usage";
 import { dayFrom, dropPlace, droppedInto, dueLabel, sortKeepsHand, splitEmoji, topOrder, type TaskSection } from "./logic";
 import { buildMockLists, buildMockTasks } from "./mock";
-import { nextDue } from "./repeat";
+import { cleanRule, nextDue } from "./repeat";
 import { forgetTask, recoverDraft, rememberDraft, recoverTasks, rememberTask, rememberText, recoverText, type TextEdit } from "./unsaved";
 import { newListId, newTaskId, type Task, type TaskList, type TaskPatch, type TaskSort, type TaskView, type TasksPage } from "./types";
 
@@ -19,6 +19,7 @@ import { newListId, newTaskId, type Task, type TaskList, type TaskPatch, type Ta
 
 export interface QuickDraft {
   text: string;
+  description?: string;
   date?: Pick<Task, "due" | "time" | "repeat">;
   priority?: Task["priority"];
   listId?: string | null;
@@ -32,7 +33,7 @@ let draftOwner: string | undefined;
 export function watchTaskDraft(owner: string) {
   if (draftOwner !== owner) {
     const current = useTaskDraft.getState();
-    if (draftOwner || (!current.text && !current.date && !current.priority && current.listId === undefined)) {
+    if (draftOwner || (!current.text && !current.description && !current.date && !current.priority && current.listId === undefined)) {
       useTaskDraft.setState(recoverDraft(owner) ?? { text: "" }, true);
     } else rememberDraft(owner, current);
     draftOwner = owner;
@@ -40,16 +41,40 @@ export function watchTaskDraft(owner: string) {
   return useTaskDraft.subscribe((draft) => rememberDraft(owner, draft));
 }
 
+type Submission = { task: Task; saving: boolean; reason?: string; conflict?: boolean };
+
+// A retried POST may return the earlier version if the first response was lost.
+// Compare the editable fields before dropping the local correction.
+function matchesSubmission(saved: Task, local: Task) {
+  return saved.title === local.title.replace(/\s+/g, " ").trim()
+    && saved.due === local.due && saved.time === local.time && saved.repeat === cleanRule(local.repeat)
+    && saved.priority === local.priority && saved.listId === local.listId;
+}
+
+function reconcile(submissions: Submission[], tasks: Task[]): Submission[] {
+  if (!submissions.length) return submissions;
+  const known = new Map(tasks.map((task) => [task.id, task]));
+  const remaining: Submission[] = [];
+  for (const entry of submissions) {
+    const saved = known.get(entry.task.id);
+    if (!saved) remaining.push(entry);
+    else if (!matchesSubmission(saved, entry.task)) remaining.push({ ...entry, conflict: true });
+    else forgetTask(entry.task.id);
+  }
+  return remaining;
+}
+
 interface TasksState {
   loadFailed: boolean;
-  submissions: { task: Task; saving: boolean; reason?: string }[];
+  submissions: Submission[];
   lastAdded: { id: string; until: number } | null;
   textEdits: Record<string, TextEdit>;
   retryText: (id: string) => void;
   discardText: (id: string) => void;
   copyText: (id: string) => void;
   recover: (owner: string) => void;
-  retry: (id: string) => void;
+  retry: (id: string, correction?: Task) => void;
+  copySubmission: (id: string) => void;
   discard: (id: string) => void;
   /** Loaded (the prototype is from the start). */
   ready: boolean;
@@ -230,12 +255,7 @@ export const useTasks = create<TasksState>()((set, get) => {
         if (edits !== started || pending) continue;
         const filter = knownFilter(get().filter, page.lists);
         if (filter.length !== get().filter.length) writeJson(FILTER_KEY, filter);
-        const ids = new Set(page.tasks.map((x) => x.id));
-        const submissions = get().submissions.filter(({ task }) => {
-          if (!ids.has(task.id)) return true;
-          forgetTask(task.id);
-          return false;
-        });
+        const submissions = reconcile(get().submissions, page.tasks);
         const tasks = page.tasks.map((task) => {
           const edit = get().textEdits[task.id];
           if (!edit) return task;
@@ -270,6 +290,13 @@ export const useTasks = create<TasksState>()((set, get) => {
       // A refresh may already have confirmed this ID and the user may have edited it.
       if (LIVE && !get().submissions.some((x) => x.task.id === id)) return get().tasks.find((x) => x.id === id) ?? null;
       edits++;
+      if (LIVE && !matchesSubmission(saved, task)) {
+        set((s) => ({
+          tasks: s.tasks.some((x) => x.id === id) ? s.tasks : [saved, ...s.tasks],
+          submissions: s.submissions.map((entry) => entry.task.id === id ? { task, saving: false, conflict: true } : entry),
+        }));
+        return null;
+      }
       if (LIVE) forgetTask(id);
       set((s) => ({
         tasks: [saved, ...s.tasks.filter((x) => x.id !== id)],
@@ -279,7 +306,10 @@ export const useTasks = create<TasksState>()((set, get) => {
       return saved;
     } catch (err) {
       const known = get().tasks.find((x) => x.id === id);
-      if (known) return known;
+      if (known) {
+        set((s) => ({ submissions: reconcile(s.submissions.map((entry) => entry.task.id === id ? { task, saving: false } : entry), [known]) }));
+        return matchesSubmission(known, task) ? known : null;
+      }
       const reason = err instanceof ApiError && err.status > 0 ? err.message : undefined;
       set((s) => ({ submissions: s.submissions.map((x) => x.task.id === id ? { task, saving: false, reason } : x) }));
       return null;
@@ -403,19 +433,31 @@ export const useTasks = create<TasksState>()((set, get) => {
         const textEdits = { ...recoveredText, ...get().textEdits };
         set((s) => ({ textEdits, tasks: s.tasks.map((task) => textEdits[task.id] ? { ...task, ...textEdits[task.id].changes } : task) }));
       }
-      const known = new Set(get().tasks.map((x) => x.id));
       const waiting = new Set(get().submissions.map((x) => x.task.id));
-      const recovered = recoverTasks(owner).filter((task) => {
-        if (waiting.has(task.id)) return false;
-        if (!known.has(task.id)) return true;
-        forgetTask(task.id);
-        return false;
-      });
-      if (recovered.length) set((s) => ({ submissions: [...s.submissions, ...recovered.map((task) => ({ task, saving: false }))] }));
+      const recovered = recoverTasks(owner).filter((task) => !waiting.has(task.id));
+      const entries = reconcile(recovered.map((task) => ({ task, saving: false })), get().tasks);
+      if (entries.length) set((s) => ({ submissions: [...s.submissions, ...entries] }));
     },
-    retry: (id) => {
+    retry: (id, correction) => {
       const entry = get().submissions.find((x) => x.task.id === id);
-      if (entry && !entry.saving) void submit(entry.task);
+      const task = correction ?? entry?.task;
+      if (!task || task.id !== id || entry?.saving) return;
+      // Refresh can confirm the original while the correction sheet is open.
+      const saved = get().tasks.find((x) => x.id === id);
+      if (saved) {
+        if (matchesSubmission(saved, task)) return get().discard(id);
+        rememberTask(useMail.getState().user?.id, task);
+        set((s) => ({ submissions: [{ task, saving: false, conflict: true }, ...s.submissions.filter((x) => x.task.id !== id)] }));
+        return;
+      }
+      if (entry) void submit(task);
+    },
+    copySubmission: (id) => {
+      const entry = get().submissions.find((x) => x.task.id === id);
+      if (!entry?.conflict || entry.saving) return;
+      const { title, notes, due, time, priority, listId, repeat } = entry.task;
+      get().add({ title, notes, due, time, priority, listId, repeat });
+      get().discard(id);
     },
     discard: (id) => {
       if (get().submissions.some((x) => x.task.id === id && x.saving)) return;
